@@ -1,0 +1,188 @@
+# admin side-effect catalog
+
+A checklist for moving the `/admin/` routes from the legacy `wsgi.py` to the
+new FastAPI stack (see "Rules of the road" in `http-migration.md`).
+
+Changes that happen inside a `database.py` method are not listed: the new
+stack calls the same methods, so they happen automatically.
+
+Delete this file when the legacy `ui_admin_*` and `api_admin_*` handlers are
+removed.
+
+## Rules that apply to every route
+
+- **Login.** Legacy only reads the session from the `djehuty_session` cookie.
+  It ignores the `Authorization` header. The API's `require_admin` dependency
+  cannot be reused: it also accepts the header (so it lets in requests legacy
+  refuses), it always answers with JSON instead of the 403 page, and it runs
+  before the "accepts HTML" check.
+- **HTTP methods (GET, POST, ...).** The routes in `wsgi.py` do not say which
+  methods they allow, so Werkzeug runs the handler for every method. Most
+  admin handlers never look at the method: `DELETE /admin/dashboard` shows
+  the dashboard, just like `GET`. Only some handlers check it themselves and
+  answer `405` (see the table at the end). FastAPI only accepts the methods a
+  route lists and answers everything else with its own `405`, so the port
+  lists all methods and lets the handler decide, like legacy.
+
+## Routes that only read
+
+These change nothing.
+
+**Pages.** Each one first checks that the client accepts HTML (otherwise
+`406`), then the privilege (otherwise `403`), then shows the page.
+
+| Page | Privilege |
+|---|---|
+| `/admin/dashboard`, `/admin/users`, `/admin/users/merge`, `/admin/exploratory`, `/admin/reports` | `may_administer` |
+| `/admin/update-published-dataset` and its pages `/embargos`, `/license`, `/retract`, `/remove-files` | `may_administer` |
+| `/admin/quota-requests` | `may_review_quotas` |
+| `GET /admin/sparql` (no HTML check) | `may_query` |
+
+**Reports.** `/admin/reports/restricted_datasets` and
+`/admin/reports/embargoed_datasets` show a page. With `?export=1&format=csv`
+or `format=json` they return the report as a file instead. An empty report,
+or an unknown format, gives `400`.
+
+**JSON lookups** used by the admin JavaScript:
+`/admin/users/merge/preview`, `/admin/update-published-dataset/search`,
+`/admin/update-published-dataset/remove-files/versions` and
+`/admin/update-published-dataset/remove-files/files`.
+
+## Routes that change something
+
+### Quota requests
+
+`/admin/approve-quota-request/<uuid>`
+
+- Marks the request as approved: `update_quota_request(uuid,
+  status="approved")`. If that fails: `500`.
+- E-mails the requester: template `quota_approved`, subject
+  `Quota request approved`. If the e-mail cannot be prepared, the error is
+  logged and the request still succeeds.
+- Redirects (`302`) to `/admin/quota-requests`.
+- An invalid UUID gives `400` with the error code
+  `InvalidQuotaRequestUUIError` (the typo is part of the contract).
+
+`/admin/deny-quota-request/<uuid>`: the same, with `status="denied"` and no
+e-mail.
+
+### Merging accounts
+
+`/admin/users/merge/execute`
+
+- Moves all datasets and collections of one account to the other:
+  `merge_account_ownership(from, to)`. If that fails: `500`.
+- Then clears the whole cache: `cache.invalidate_all()`.
+
+### Changing published datasets
+
+`/admin/update-published-dataset/embargos/update`
+
+- Changes the embargo end date: `admin_update_embargo(dataset_uuid, date)`.
+- Always answers `204`, even if the database call fails (legacy ignores the
+  result).
+
+`/admin/update-published-dataset/remove-files/execute`
+
+- Removes the selected files from one published version:
+  `admin_remove_files_from_version(...)`.
+- If it stops halfway, it writes an audit log entry and answers `500` with
+  the JSON error code `PartialRemoval`.
+
+### SPARQL
+
+`POST /admin/sparql`
+
+- Runs the query from the request body: `run_query(query, token)`. An update
+  query changes the database.
+- Methods other than `GET` and `POST`, including `HEAD`, give `500`.
+
+### Impersonation
+
+`/admin/impersonate/<uuid>`
+
+- Creates a login session for the other account:
+  `insert_session(uuid, name="Impersonation", override_mfa=True)`. It does
+  not check that the account exists.
+- Redirects (`302`) to `/my/dashboard`.
+- Sets three cookies, in this order: `impersonator_djehuty_session` (the
+  admin's own token), `redirect_to` = `/admin/users`, and `djehuty_session`
+  (the new token).
+- The cookies get Werkzeug's default settings: sent on every page (path
+  `/`), readable by JavaScript (not `HttpOnly`), no `SameSite`, and only sent
+  over HTTPS in production (`secure=config.in_production`). FastAPI's
+  `set_cookie` adds `SameSite=lax` unless told otherwise, so the port must
+  pass `samesite=None`.
+- An invalid UUID gives `404`.
+
+### Maintenance buttons
+
+All require `may_administer`.
+
+| Route | What it changes | Answer |
+|---|---|---|
+| `/admin/maintenance/clear-cache` | Clears the whole cache: `cache.invalidate_all()`. | `204` |
+| `/admin/maintenance/clear-sessions` | Logs everyone out, the admin too: `delete_all_sessions()`. | `302` to `/` |
+| `/admin/maintenance/remove-website-sessions` | Deletes website logins older than two days: `delete_sessions_older_than(<date>, "Website login")`. | `204`, or `500` on failure |
+| `/admin/maintenance/recalculate-statistics` | Recounts views and downloads: `update_view_and_download_counts()`. Also needs `may_recalculate_statistics`. | `204`, or `500` on failure |
+| `/admin/maintenance/repair-doi-registrations` | See below. | `204`, or `500` if any item failed |
+
+**Repair DOI registrations** goes through every item from `missing_dois()`:
+
+1. It sends the metadata to DataCite: `update_item_doi(..., from_draft=False)`.
+   This also happens outside production. If it fails, the item is skipped.
+2. It saves the DOI: `update_doi_after_publishing(uuid, item_type, doi)`. The
+   DOI comes from `standard_doi(container_uuid, version)` *without* the
+   container DOI, so it can differ from the item's real DOI.
+3. It clears that item's cache: `invalidate_by_prefix("<item_type>s_<uuid>")`.
+
+If no item failed, it also clears the `datasets` and `collections` caches.
+
+The new stack can reuse `update_item_doi` and `standard_doi` from
+`djehuty.services.datacite`, and `send_templated_email` from
+`djehuty.services.email`. They match the legacy helpers.
+
+## Log lines
+
+For admin actions, the log is the only record of who did what, so the port
+keeps these lines:
+
+- `merge/execute` logs
+  `Admin <admin uuid> merged <n> containers from account <from> to account <to>. Moved containers: <uuids>.`
+  (`(none)` when nothing moved), or `Account merge from <from> to <to> failed.`
+- Every legacy `500` writes an audit line: the message passed to
+  `error_500` (for example `Failed to merge accounts.`), or
+  `An unexpected error has occurred (HTTP 500).` The new stack's `error_500`
+  in `views/rendering.py` does not do this yet.
+- The maintenance buttons and the quota e-mail log what happened, for
+  example `Invalidating caches.` or
+  `Unable to send e-mail for quota request <uuid>.`
+
+## Legacy behaviour that is easy to get wrong
+
+**The order of the checks differs per route.** A request that fails two
+checks gets the error of the first one.
+
+| Routes | Order |
+|---|---|
+| Pages and reports | accepts HTML, privilege |
+| `/admin/sparql` | privilege, method |
+| Approve and deny quota request | privilege, valid UUID |
+| `/admin/impersonate/<uuid>` | accepts HTML, valid UUID, privilege |
+| Maintenance buttons | privilege only |
+| `merge/preview`, `merge/execute` | method, privilege, body |
+| `search`, `remove-files/versions`, `remove-files/files` | method, accepts JSON, privilege, body |
+| `embargos/update`, `remove-files/execute` | privilege, method, accepts JSON, body |
+
+**`405` responses** are plain text, for example
+`Acceptable methods: ['PUT']` (the Python list is printed as it is).
+
+**Request bodies** are read with Werkzeug's `get_json()`:
+
+- Malformed JSON gives `400`. The merge routes answer `Invalid JSON body.`;
+  the other routes answer with Werkzeug's error description.
+- A body without a JSON `Content-Type` gives Werkzeug's `415` error page, in
+  every JSON route. FastAPI does not do this by itself.
+
+**Some `400` responses use the number `400` as the error code** instead of a
+name: the merge routes and the report exports.
