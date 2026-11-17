@@ -84,6 +84,21 @@ e-mail.
 - Always answers `204`, even if the database call fails (legacy ignores the
   result).
 
+`/admin/update-published-dataset/license/update`
+
+- Looks up the latest published version
+  (`datasets(..., is_published=True, is_latest=True)`); none gives `404`.
+- Changes the licence: `admin_update_license(container_uuid, dataset_uuid,
+  url, admin_uuid, owner_account_uuid=...)`. If that fails: `500`.
+- Only in production (and not in preproduction), it then updates DataCite:
+  first the container DOI (`update_item_doi(..., version=None,
+  doi=<container DOI>)`, only if the dataset has one), then the version DOI.
+- If DataCite refuses one, it undoes the change: it writes the previous
+  licence back (`None` clears it), then sends the records DataCite already
+  accepted again, so they state the old licence. It logs an audit line and
+  answers `502` with the JSON error code `DoiUpdateFailed`. If the undo
+  itself fails: `500`.
+
 `/admin/update-published-dataset/remove-files/execute`
 
 - Removes the selected files from one published version:
@@ -142,9 +157,14 @@ All require `may_administer`.
 
 If no item failed, it also clears the `datasets` and `collections` caches.
 
-The new stack can reuse `update_item_doi` and `standard_doi` from
-`djehuty.services.datacite`, and `send_templated_email` from
-`djehuty.services.email`. They match the legacy helpers.
+The new stack can reuse `standard_doi` from `djehuty.services.datacite` and
+`send_templated_email` from `djehuty.services.email`; they match the legacy
+helpers. Its `update_item_doi` does not match since #401 changed the legacy
+`__update_item_doi`: it lacks the `doi=` parameter, crashes instead of
+returning `False` when the metadata cannot be collected, and only catches
+connection errors instead of every `requests` error. The port updates it to
+match legacy, which also fixes the `/v2/` and `/v3/` publish routes that use
+it.
 
 ## Log lines
 
@@ -154,6 +174,11 @@ keeps these lines:
 - `merge/execute` logs
   `Admin <admin uuid> merged <n> containers from account <from> to account <to>. Moved containers: <uuids>.`
   (`(none)` when nothing moved), or `Account merge from <from> to <to> failed.`
+- `license/update` logs
+  `Updating DOI record <record> failed; reverting the licence change for <dataset uuid>.`
+  and, after a successful undo, the audit line
+  `Undid the licence change for <dataset uuid> because DOI record <record> could not be updated.`
+  (`<record>` is the container DOI, or `version <n>`.)
 - Every legacy `500` writes an audit line: the message passed to
   `error_500` (for example `Failed to merge accounts.`), or
   `An unexpected error has occurred (HTTP 500).` The new stack's `error_500`
@@ -176,7 +201,7 @@ checks gets the error of the first one.
 | Maintenance buttons | privilege only |
 | `merge/preview`, `merge/execute` | method, privilege, body |
 | `search`, `remove-files/versions`, `remove-files/files` | method, accepts JSON, privilege, body |
-| `embargos/update`, `remove-files/execute` | privilege, method, accepts JSON, body |
+| `embargos/update`, `license/update`, `remove-files/execute` | privilege, method, accepts JSON, body |
 
 **`405` responses** are plain text, for example
 `Acceptable methods: ['PUT']` (the Python list is printed as it is).

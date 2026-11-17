@@ -8,11 +8,10 @@ legacy, and the port must keep them green. See
 docs/http-migration-admin-side-effects.md.
 
 Not covered here:
-    - retract/execute and license/update: they change with #480 and #401.
-    - The success path of repair-doi-registrations: it calls DataCite.
-
-Run with:
-    just test -k test_admin_contract
+    - retract/execute: it changes with #480.
+    - Anything that calls DataCite, which only happens in production: the
+      success path of repair-doi-registrations, and the DataCite part of
+      license/update (see tests/unit/test_admin_license_datacite.py).
 """
 
 import json
@@ -61,6 +60,11 @@ JSON_HEADERS = {"Accept": "application/json"}
 # Seed data (docker/sparql-init/002-seed-test-data.sql).
 SEARCH_SEED_CONTAINER = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
 SEARCH_SEED_DATASET = "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e"
+
+# Two licences from the configured catalogue. The seed dataset starts with the
+# first; test_admin_license.py changes it to the second.
+CC_BY_NC = "https://creativecommons.org/licenses/by-nc/4.0/"
+CC_BY = "https://creativecommons.org/licenses/by/4.0/"
 FILES_SEED_CONTAINER = "c0ffee00-0000-4000-8000-000000000001"
 FILES_SEED_DATASET = "c0ffee00-0000-4000-8000-000000000002"
 
@@ -543,7 +547,6 @@ class TestAdminUpdatePublishedDataset:
             f"{UPDATE}/remove-files/files",
             data={"container_uuid": FILES_SEED_CONTAINER, "dataset_uuid": FILES_SEED_DATASET},
         ).json()
-        # test_admin_remove_files may already have removed remove-me.csv.
         assert "keep-me.txt" in [file["name"] for file in files]
 
         versions = admin_page.request.post(
@@ -612,6 +615,102 @@ class TestAdminUpdatePublishedDataset:
 
 
 # ---------------------------------------------------------------------------
+# Licence update (admin-license.js). test_admin_license.py covers the page
+# flow; these test the details of the endpoint.
+# ---------------------------------------------------------------------------
+
+LICENSE_UPDATE = f"{UPDATE}/license/update"
+
+
+def _seed_license(page: Page) -> str:
+    """The seed dataset's current licence, as the admin search shows it."""
+    rows = page.request.post(
+        f"{UPDATE}/search", data={"search_for": "Search Test Seed Dataset"}
+    ).json()
+    return next(r["license_url"] for r in rows if r["container_uuid"] == SEARCH_SEED_CONTAINER)
+
+
+def _set_seed_license(page: Page, url: str):
+    return page.request.put(
+        LICENSE_UPDATE,
+        data={
+            "container_uuid": SEARCH_SEED_CONTAINER,
+            "dataset_uuid": SEARCH_SEED_DATASET,
+            "new_license_url": url,
+        },
+    )
+
+
+@pytest.mark.admin
+class TestAdminLicenseUpdate:
+    def test_checks_privilege_before_method(self, page: Page):
+        assert page.request.get(LICENSE_UPDATE).status == 403
+
+    def test_checks_method_then_accept(self, admin_page: Page):
+        _assert_405(admin_page.request.get(LICENSE_UPDATE), "PUT")
+        response = admin_page.request.put(LICENSE_UPDATE, data={}, headers={"Accept": "text/html"})
+        _assert_406(response, "application/json")
+
+    def test_validation(self, admin_page: Page):
+        _assert_400(
+            admin_page.request.put(LICENSE_UPDATE, data={}),
+            "Missing container_uuid, dataset_uuid or new_license_url.",
+            "MissingRequiredField",
+        )
+        valid = {
+            "container_uuid": _random_uuid(),
+            "dataset_uuid": _random_uuid(),
+            "new_license_url": CC_BY,
+        }
+        _assert_400(
+            admin_page.request.put(LICENSE_UPDATE, data={**valid, "container_uuid": "x"}),
+            "Invalid container_uuid.",
+            "InvalidUuid",
+        )
+        _assert_400(
+            admin_page.request.put(LICENSE_UPDATE, data={**valid, "owner_account_uuid": "x"}),
+            "Invalid owner_account_uuid.",
+            "InvalidUuid",
+        )
+        _assert_400(
+            admin_page.request.put(
+                LICENSE_UPDATE,
+                data={**valid, "new_license_url": "https://example.invalid/not-a-licence/"},
+            ),
+            "new_license_url is not in the configured license catalogue.",
+            "UnknownLicense",
+        )
+
+    def test_unknown_dataset_gives_404(self, admin_page: Page):
+        """Valid input, but no latest published version with these UUIDs."""
+        response = admin_page.request.put(
+            LICENSE_UPDATE,
+            data={
+                "container_uuid": _random_uuid(),
+                "dataset_uuid": _random_uuid(),
+                "new_license_url": CC_BY,
+            },
+        )
+        assert response.status == 404
+        assert response.json() == {"message": "This resource does not exist."}
+
+    def test_changes_the_licence(self, admin_page: Page):
+        """Outside production only the database changes: 204, and the admin
+        search shows the new licence. The original licence is put back, as
+        test_admin_license.py expects it."""
+        original = _seed_license(admin_page)
+        new = CC_BY if original != CC_BY else CC_BY_NC
+        try:
+            response = _set_seed_license(admin_page, new)
+            assert response.status == 204
+            assert response.text() == ""
+            assert _seed_license(admin_page) == new
+        finally:
+            assert _set_seed_license(admin_page, original).status == 204
+        assert _seed_license(admin_page) == original
+
+
+# ---------------------------------------------------------------------------
 # Impersonation
 # ---------------------------------------------------------------------------
 
@@ -634,7 +733,7 @@ class TestAdminImpersonate:
         response = admin_page.request.get(f"/admin/impersonate/{_random_uuid()}", max_redirects=0)
         assert response.status == 500
         assert _set_cookies(response) == []
-        # Still the admin: no session was swapped.
+        # Still the admin
         assert admin_page.request.get("/admin/dashboard").status == 200
 
     def test_redirect_and_cookies(self, admin_page: Page):
@@ -652,8 +751,7 @@ class TestAdminImpersonate:
         assert "/admin/users" in cookies[1]
         assert not cookies[2].startswith(f"djehuty_session={admin_token};")
 
-        # Werkzeug's defaults: path /, no HttpOnly, no SameSite, and no
-        # Secure outside production.
+        # Werkzeug's defaults
         for cookie in cookies:
             attributes = cookie.lower()
             assert "path=/" in attributes
