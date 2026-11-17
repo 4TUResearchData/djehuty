@@ -60,6 +60,8 @@ or an unknown format, gives `400`.
   `Quota request approved`. If the e-mail cannot be prepared, the error is
   logged and the request still succeeds.
 - Redirects (`302`) to `/admin/quota-requests`.
+- Does not check that the request exists: an unknown UUID changes nothing
+  and also redirects.
 - An invalid UUID gives `400` with the error code
   `InvalidQuotaRequestUUIError` (the typo is part of the contract).
 
@@ -102,8 +104,10 @@ e-mail.
 `/admin/impersonate/<uuid>`
 
 - Creates a login session for the other account:
-  `insert_session(uuid, name="Impersonation", override_mfa=True)`. It does
-  not check that the account exists.
+  `insert_session(uuid, name="Impersonation", override_mfa=True)`.
+- For an account that does not exist, `insert_session` writes nothing and
+  returns no token, and legacy crashes while setting the cookie: `500`, no
+  cookies. (FastAPI would not crash; it would send `djehuty_session=None`.)
 - Redirects (`302`) to `/my/dashboard`.
 - Sets three cookies, in this order: `impersonator_djehuty_session` (the
   admin's own token), `redirect_to` = `/admin/users`, and `djehuty_session`
@@ -186,3 +190,7 @@ checks gets the error of the first one.
 
 **Some `400` responses use the number `400` as the error code** instead of a
 name: the merge routes and the report exports.
+
+**The `Server` header.** Legacy adds `Server: <site name>` to every response
+it builds itself (pages, JSON, errors, `204`). Werkzeug's own error pages
+(`415`) and the redirects do not get it. FastAPI does not add it by itself.
