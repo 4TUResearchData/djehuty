@@ -182,7 +182,7 @@ keeps these lines:
 - Every legacy `500` writes an audit line: the message passed to
   `error_500` (for example `Failed to merge accounts.`), or
   `An unexpected error has occurred (HTTP 500).` The new stack's `error_500`
-  in `views/rendering.py` does not do this yet.
+  in `views/rendering.py` does the same.
 - The maintenance buttons and the quota e-mail log what happened, for
   example `Invalidating caches.` or
   `Unable to send e-mail for quota request <uuid>.`
