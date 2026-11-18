@@ -36,10 +36,32 @@ class WebServiceDispatcher:
                     ("Retry-After", str(config.storage_maintenance_retry_after)),
                 ],
             )
+            if environ.get("REQUEST_METHOD") == "HEAD":
+                return []
             return [_STORAGE_SEALED_BODY]
         if target_for_path(path, self.default, self.overrides) == "new":
+            if environ.get("REQUEST_METHOD") == "HEAD":
+                return _without_body(self.new(environ, start_response))
             return self.new(environ, start_response)
         return self.legacy(environ, start_response)
+
+
+def _without_body(app_iter):
+    """Run the new app to the end, but send no body: the answer to HEAD.
+
+    Legacy's Werkzeug ``Response`` leaves out the body for HEAD; the new
+    stack's answers come through a2wsgi, which does not. The headers stay,
+    ``Content-Length`` included, as in legacy. A streamed answer is still read
+    to the end (Starlette's ``FileResponse`` skips the body for HEAD itself).
+    """
+    try:
+        for _ in app_iter:
+            pass
+    finally:
+        close = getattr(app_iter, "close", None)
+        if close is not None:
+            close()
+    return []
 
 
 def build_wsgi_app(legacy_app, db, default="new", overrides=None):
