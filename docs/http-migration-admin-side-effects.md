@@ -22,7 +22,9 @@ removed.
   the dashboard, just like `GET`. Only some handlers check it themselves and
   answer `405` (see the table at the end). FastAPI only accepts the methods a
   route lists and answers everything else with its own `405`, so the port
-  lists all methods and lets the handler decide, like legacy.
+  lists every standard method and lets the handler decide, like legacy.
+  (Legacy also answers `CONNECT` and made-up method names; the port gives
+  `405` for those.)
 
 ## Routes that only read
 

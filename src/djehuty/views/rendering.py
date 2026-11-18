@@ -8,12 +8,14 @@ environment mirrors the legacy one (same template roots, autoescape, and the
 ``config`` singleton plus ``db`` permission checks -- no ``djehuty.web.wsgi``.
 
 It also has ports of legacy's response helpers (``error_400``, ``error_405``,
-...) and of Werkzeug's ``get_data`` and ``get_json``.
+...), of legacy's ``get_parameter``, and of Werkzeug's ``get_data`` and
+``get_json``.
 """
 
 import json
 import logging
 import uuid
+from io import BytesIO
 from pathlib import Path
 
 import anyio
@@ -21,8 +23,9 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import PlainTextResponse
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader
-from werkzeug.exceptions import UnsupportedMediaType
+from werkzeug.exceptions import HTTPException, UnsupportedMediaType
 from werkzeug.http import parse_cookie
+from werkzeug.wrappers import Request as WerkzeugRequest
 
 from djehuty.api.dependencies import get_db, get_token
 from djehuty.utils.convenience import css_string
@@ -277,6 +280,18 @@ def get_data(request: Request) -> bytes:
     return anyio.from_thread.run(request.body)
 
 
+def _werkzeug_error(error: HTTPException) -> ViewError:
+    """Werkzeug's own error page for ERROR, as legacy's dispatcher sends and logs it."""
+    _log.error("Unknown error in dispatch_request: %s", error)
+    return ViewError(
+        Response(
+            content=error.get_body(),
+            status_code=error.code or 500,
+            headers=dict(error.get_headers()),
+        )
+    )
+
+
 def get_json(request: Request):
     """Port of Werkzeug's ``get_json``. Call it from a plain ``def`` handler only.
 
@@ -289,18 +304,50 @@ def get_json(request: Request):
         mimetype.startswith("application/") and mimetype.endswith("+json")
     )
     if not is_json:
-        error = UnsupportedMediaType(
-            "Did not attempt to load JSON data because the request Content-Type"
-            " was not 'application/json'."
-        )
-        _log.error("Unknown error in dispatch_request: %s", error)
-        raise ViewError(
-            Response(content=error.get_body(), status_code=415, headers=dict(error.get_headers()))
+        raise _werkzeug_error(
+            UnsupportedMediaType(
+                "Did not attempt to load JSON data because the request Content-Type"
+                " was not 'application/json'."
+            )
         )
     try:
         return json.loads(get_data(request))
     except ValueError as error:
         raise MalformedJsonError(f"Failed to decode JSON object: {error}") from error
+
+
+_FORM_MIMETYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
+
+
+def get_parameter(request: Request, name: str) -> str | None:
+    """Port of legacy ``get_parameter``: a form field first, else the query string.
+
+    Werkzeug parses both, so a name sent twice gives the first value, as in
+    legacy (Starlette would give the last), and a too-large multipart form gets
+    Werkzeug's 413 page. The body is only read for a form ``Content-Type``.
+    Call it from a plain ``def`` handler only.
+    """
+    content_type = request.headers.get("content-type", "")
+    body = b""
+    if content_type.split(";")[0].strip().lower() in _FORM_MIMETYPES:
+        body = get_data(request)
+    werkzeug_request = WerkzeugRequest(
+        {
+            "REQUEST_METHOD": request.method,
+            "QUERY_STRING": request.scope["query_string"].decode("latin-1"),
+            "CONTENT_TYPE": content_type,
+            "CONTENT_LENGTH": str(len(body)),
+            "wsgi.input": BytesIO(body),
+        }
+    )
+    try:
+        form = werkzeug_request.form
+    except HTTPException as error:
+        raise _werkzeug_error(error) from error
+    try:
+        return form[name]
+    except KeyError:
+        return werkzeug_request.args.get(name)
 
 
 def register_views_exception_handlers(app: FastAPI) -> None:

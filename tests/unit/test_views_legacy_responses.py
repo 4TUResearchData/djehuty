@@ -8,6 +8,7 @@ status, body, Content-Type and the Server header.
 import json
 import logging
 import re
+from io import BytesIO
 
 import pytest
 from fastapi import Request
@@ -19,10 +20,17 @@ from werkzeug.wrappers import Request as WerkzeugRequest
 from djehuty.application import create_app
 from djehuty.utils import convenience
 from djehuty.views import rendering
+from djehuty.web.config import config
 from djehuty.web.wsgi import WebServer
 
 convenience.add_logging_level("ACCESS", logging.INFO + 5)
 convenience.add_logging_level("AUDIT", logging.INFO + 6)
+
+
+@pytest.fixture(autouse=True)
+def site_name(monkeypatch):
+    """The site name is empty in unit tests; give the Server header a value to check."""
+    monkeypatch.setattr(config, "site_name", "Test Repository")
 
 
 class _FakeDB:
@@ -271,6 +279,10 @@ def counted():
             return rendering.error_400(request, _FakeDB(), "Invalid JSON body.", 400)
         return {}
 
+    @app.api_route("/_test/parameter", methods=["GET", "POST"])
+    def parameter(request: Request):
+        return {name: rendering.get_parameter(request, name) for name in ("export", "format")}
+
     counter = _CountBody(app)
     return TestClient(counter), counter
 
@@ -369,6 +381,41 @@ def test_malformed_json_gives_the_dispatchers_400(legacy, client, caplog, body):
     assert response.headers["content-type"] == expected.headers["Content-Type"]
     assert response.headers["server"] == expected.headers["Server"]
     assert f"Received bad request: {legacy_error.value}" in caplog.messages
+
+
+@pytest.mark.parametrize(
+    "method, query_string, data, content_type",
+    [
+        ("GET", "export=1&format=csv", None, None),
+        ("GET", "format=json&format=csv", None, None),  # first value, like legacy
+        ("GET", "", None, None),
+        ("POST", "", {"export": "1", "format": "json"}, "application/x-www-form-urlencoded"),
+        ("POST", "format=csv", {"format": "json"}, "application/x-www-form-urlencoded"),
+        ("POST", "", "format=json&format=csv", "application/x-www-form-urlencoded"),
+        ("POST", "", {"export": "1", "format": "csv"}, "multipart/form-data"),
+        ("POST", "format=csv", '{"format": "json"}', "application/json"),
+    ],
+)
+def test_get_parameter(legacy, counted, method, query_string, data, content_type):
+    """A form field first, else the query string, parsed like legacy."""
+    client, counter = counted
+    builder = EnvironBuilder(
+        method=method, query_string=query_string, data=data, content_type=content_type
+    )
+    environ = builder.get_environ()
+    body = environ["wsgi.input"].read()
+    old = WerkzeugRequest({**environ, "wsgi.input": BytesIO(body)})
+    expected = {name: legacy.get_parameter(old, name) for name in ("export", "format")}
+
+    headers = {"Content-Type": environ["CONTENT_TYPE"]} if environ.get("CONTENT_TYPE") else {}
+    counter.read = 0
+    response = client.request(
+        method, f"/_test/parameter?{query_string}", content=body, headers=headers
+    )
+    assert response.json() == expected
+    # The body is only read for a form, as in legacy.
+    form = (content_type or "").startswith(("application/x-www", "multipart/"))
+    assert counter.read == (len(body) if form else 0)
 
 
 def test_a_handler_can_catch_malformed_json(client):
