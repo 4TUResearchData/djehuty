@@ -220,14 +220,32 @@ def metadata_export_parameters(db, item_id, version=None, item_type="dataset", f
     return parameters
 
 
-def update_item_doi(db, item_id, version=None, item_type="dataset", from_draft=True):
-    """Procedure to modify metadata of an existing doi."""
+def update_item_doi(db, item_id, version=None, item_type="dataset", from_draft=True, doi=None):
+    """Update the metadata of an existing DOI at DataCite.
+
+    The metadata comes from the draft when ``from_draft`` is True (the
+    default). Otherwise it comes from published version ``version``, or
+    from the latest published version when ``version`` is None.
+
+    The DOI that is updated is the one stored on that draft or version. If
+    it has none, it is the container DOI, with ".v<version>" added when
+    ``version`` is set. Pass ``doi`` to update another DOI, such as the
+    container DOI.
+
+    Returns True if DataCite accepted the update, otherwise False.
+    """
     parameters = metadata_export_parameters(
         db, item_id, version, item_type=item_type, from_draft=from_draft
     )
+    if parameters is None:
+        _log.error("Cannot collect the DataCite metadata of %s version %s.", item_id, version)
+        return False
+    if doi is None:
+        doi = parameters["doi"]
+    else:
+        parameters["doi"] = doi
     xml = str(xml_formatter.datacite(parameters, indent=False), encoding="utf-8")
     xml = '<?xml version="1.0" encoding="UTF-8"?>' + xml.split("?>", 1)[1]
-    doi = parameters["doi"]
     encoded_bytes = base64.b64encode(xml.encode("utf-8"))
     headers = {
         "Accept": "application/vnd.api+json",
@@ -259,8 +277,8 @@ def update_item_doi(db, item_id, version=None, item_type="dataset", from_draft=T
             _log.warning("Doi %s already active, updated", doi)
             return True
         _log.error("DataCite responded with %s (%s)", response.status_code, response.text)
-    except requests.exceptions.ConnectionError:
-        _log.error("Failed to update a DOI due to a connection error.")
+    except requests.exceptions.RequestException as error:
+        _log.error("Failed to update DOI %s: %s", doi, error)
 
     return False
 
