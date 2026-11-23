@@ -156,19 +156,16 @@ All require `may_administer`.
    This also happens outside production. If it fails, the item is skipped.
 2. It saves the DOI: `update_doi_after_publishing(uuid, item_type, doi)`. The
    DOI comes from `standard_doi(container_uuid, version)` *without* the
-   container DOI, so it can differ from the item's real DOI.
+   container DOI, so it can differ from the item's real DOI. If saving fails,
+   it is only logged.
 3. It clears that item's cache: `invalidate_by_prefix("<item_type>s_<uuid>")`.
 
 If no item failed, it also clears the `datasets` and `collections` caches.
 
-The new stack can reuse `standard_doi` from `djehuty.services.datacite` and
-`send_templated_email` from `djehuty.services.email`; they match the legacy
-helpers. Its `update_item_doi` does not match since #401 changed the legacy
-`__update_item_doi`: it lacks the `doi=` parameter, crashes instead of
-returning `False` when the metadata cannot be collected, and only catches
-connection errors instead of every `requests` error. The port updates it to
-match legacy, which also fixes the `/v2/` and `/v3/` publish routes that use
-it.
+The port uses `standard_doi` and `update_item_doi` from
+`djehuty.services.datacite`, and `send_templated_email` from
+`djehuty.services.email`. They match the legacy helpers: `update_item_doi`
+was brought in line with legacy's `__update_item_doi` after #401 changed it.
 
 ## Log lines
 

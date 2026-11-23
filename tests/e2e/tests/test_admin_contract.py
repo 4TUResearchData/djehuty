@@ -290,6 +290,12 @@ class TestAdminSparql:
     def test_refuses_visitors(self, page: Page):
         assert page.request.get("/admin/sparql").status == 403
 
+    @pytest.mark.parametrize("method", ["POST", "PUT"])
+    def test_privilege_before_method(self, page: Page, method):
+        """A visitor gets 403 for every method: no query runs, and PUT does
+        not give the 500 an administrator gets."""
+        assert page.request.fetch("/admin/sparql", method=method).status == 403
+
     def test_page_has_no_html_check(self, admin_page: Page):
         """A JSON-only client still gets the page, not a 406."""
         response = admin_page.request.get("/admin/sparql", headers=JSON_HEADERS)
@@ -307,6 +313,7 @@ class TestAdminSparql:
         )
         assert response.status == 200
         assert response.json() == [{"x": "contract-test"}]
+        assert response.text() == '[\n {\n  "x": "contract-test"\n }\n]'
 
     @pytest.mark.parametrize("method", ["HEAD", "PUT", "DELETE"])
     def test_other_methods_give_500(self, admin_page: Page, method):

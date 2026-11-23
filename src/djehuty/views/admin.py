@@ -9,13 +9,14 @@ out of the OpenAPI schema.
 import csv
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from io import StringIO
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 
 from djehuty.api.dependencies import get_db
+from djehuty.services import datacite
 from djehuty.services import email as email_service
 from djehuty.utils.convenience import value_or_none
 from djehuty.views.rendering import (
@@ -26,11 +27,13 @@ from djehuty.views.rendering import (
     error_405,
     error_406,
     error_500,
+    get_data,
     get_json,
     get_parameter,
     html_error,
     legacy_response,
     render_page,
+    respond_204,
     set_cookie,
 )
 from djehuty.web import validator
@@ -503,3 +506,127 @@ def admin_impersonate(account_uuid: str, request: Request, db=Depends(get_db)):
     new_token, _, _ = db.insert_session(account_uuid, name="Impersonation", override_mfa=True)
     set_cookie(response, "djehuty_session", new_token)
     return response
+
+
+# ---------------------------------------------------------------------------
+# SPARQL
+# ---------------------------------------------------------------------------
+
+
+@router.api_route("/admin/sparql", methods=ANY_METHOD)
+def admin_sparql(request: Request, db=Depends(get_db)):
+    """Implements /admin/sparql."""
+    token = cookie_token(request)
+    if not db.may_query(token):
+        return html_error(request, db, 403)
+
+    # No "accepts HTML" check, as in legacy.
+    if request.method == "GET":
+        return render_page(request, db, "admin/sparql.html")
+
+    if request.method == "POST":
+        query = get_data(request).decode("utf-8")
+        output = db.run_query(query, token)
+        return legacy_response(json.dumps(output, indent=True))
+
+    return error_500()
+
+
+# ---------------------------------------------------------------------------
+# Maintenance buttons
+# ---------------------------------------------------------------------------
+
+
+@router.api_route("/admin/maintenance/clear-cache", methods=ANY_METHOD)
+def admin_clear_cache(request: Request, db=Depends(get_db)):
+    """Implements /admin/maintenance/clear-cache."""
+    token = cookie_token(request)
+    if not db.may_administer(token):
+        return html_error(request, db, 403)
+
+    _log.info("Invalidating caches.")
+    db.cache.invalidate_all()
+    return respond_204()
+
+
+@router.api_route("/admin/maintenance/repair-doi-registrations", methods=ANY_METHOD)
+def admin_repair_doi_registrations(request: Request, db=Depends(get_db)):
+    """Implements /admin/maintenance/repair-doi-registrations."""
+    token = cookie_token(request)
+    if not db.may_administer(token):
+        return html_error(request, db, 403)
+
+    items = db.missing_dois()
+    if not items:
+        return respond_204()
+
+    _log.info("Repairing %s missing DOI registrations.", len(items))
+    error_count = 0
+    for item in items:
+        if not datacite.update_item_doi(
+            db,
+            item["container_uuid"],
+            item_type=item["item_type"],
+            version=item["version"],
+            from_draft=False,
+        ):
+            error_count += 1
+            _log.error("Registering DOI for publication of %s failed.", item["container_uuid"])
+            continue
+
+        # Legacy leaves out the container DOI here, so this DOI can differ
+        # from the one just sent to DataCite. Kept as it is.
+        doi = datacite.standard_doi(item["container_uuid"], version=item["version"])
+        if not db.update_doi_after_publishing(item["uuid"], item["item_type"], doi):
+            _log.error("Updating the DOI '%s' in the database failed for %s.", doi, item["uuid"])
+        db.cache.invalidate_by_prefix(f"{item['item_type']}s_{item['uuid']}")
+
+    if error_count > 0:
+        return error_500()
+
+    db.cache.invalidate_by_prefix("datasets")
+    db.cache.invalidate_by_prefix("collections")
+    return respond_204()
+
+
+@router.api_route("/admin/maintenance/remove-website-sessions", methods=ANY_METHOD)
+def admin_remove_website_sessions(request: Request, db=Depends(get_db)):
+    """Implements /admin/maintenance/remove-website-sessions."""
+    token = cookie_token(request)
+    if not db.may_administer(token):
+        return html_error(request, db, 403)
+
+    expiry_date = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
+    if not db.delete_sessions_older_than(expiry_date, "Website login"):
+        return error_500("Failed to remove website login sessions.")
+
+    _log.info("Removed website login sessions before %s.", expiry_date)
+    return respond_204()
+
+
+@router.api_route("/admin/maintenance/recalculate-statistics", methods=ANY_METHOD)
+def admin_recalculate_statistics(request: Request, db=Depends(get_db)):
+    """Implements /admin/maintenance/recalculate-statistics."""
+    token = cookie_token(request)
+    # Both privileges; the second is only asked for when the first is there.
+    if not (db.may_administer(token) and db.may_recalculate_statistics(token)):
+        return html_error(request, db, 403)
+
+    if not db.update_view_and_download_counts():
+        return error_500("Failed to recalculate statistics.")
+
+    _log.info("Recalculated statistics.")
+    return respond_204()
+
+
+@router.api_route("/admin/maintenance/clear-sessions", methods=ANY_METHOD)
+def admin_clear_sessions(request: Request, db=Depends(get_db)):
+    """Implements /admin/maintenance/clear-sessions."""
+    token = cookie_token(request)
+    if not db.may_administer(token):
+        return html_error(request, db, 403)
+
+    # Logs everyone out, the administrator too.
+    _log.info("Invalidating sessions.")
+    db.delete_all_sessions()
+    return RedirectResponse("/", status_code=302)
