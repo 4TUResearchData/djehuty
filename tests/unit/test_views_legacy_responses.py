@@ -1,8 +1,10 @@
 """Tests for the legacy response helpers in djehuty.views.rendering.
 
-Most tests give the same input to a new helper and to the legacy method it
-copies (djehuty.web.wsgi.WebServer), and check that both answer the same:
-status, body, Content-Type and the Server header.
+Each test gives the same input to a new helper and to the legacy method it
+copies (djehuty.web.wsgi.WebServer), and checks that both answer the same:
+status, body, Content-Type and the Server header. The tests that do not need
+legacy are in test_views_rendering.py. Delete this file when legacy is
+removed.
 """
 
 import json
@@ -13,7 +15,7 @@ from io import BytesIO
 import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
-from werkzeug.exceptions import BadRequest, UnsupportedMediaType
+from werkzeug.exceptions import BadRequest
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request as WerkzeugRequest
 
@@ -106,16 +108,6 @@ def test_respond_204(legacy):
 
 def test_error_500(legacy):
     _assert_same(rendering.error_500(), legacy.error_500())
-
-
-@pytest.mark.parametrize("message", [None, "Failed to merge accounts."])
-def test_error_500_writes_an_audit_line(caplog, message):
-    """Like legacy, the message goes to the log, not to the client."""
-    with caplog.at_level(logging.INFO):
-        response = rendering.error_500(message)
-    assert response.body == b""
-    expected = message or "An unexpected error has occurred (HTTP 500)."
-    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [("AUDIT", expected)]
 
 
 def test_legacy_response_keeps_the_json_spacing(legacy):
@@ -234,7 +226,7 @@ def test_page_header_uses_the_first_cookie(legacy):
 
 
 # ---------------------------------------------------------------------------
-# get_data and get_json, through a real app so the exception handlers run
+# get_json and get_parameter, through a real app so the exception handlers run
 # ---------------------------------------------------------------------------
 
 
@@ -263,22 +255,6 @@ def counted():
     def echo(request: Request):
         return {"parsed": rendering.get_json(request)}
 
-    @app.post("/_test/data")
-    def data(request: Request):
-        return {"data": rendering.get_data(request).decode("utf-8")}
-
-    @app.post("/_test/refused")
-    def refused(request: Request):
-        return rendering.html_error(request, _FakeDB(), 403)
-
-    @app.post("/_test/json-caught")
-    def caught(request: Request):
-        try:
-            rendering.get_json(request)
-        except rendering.MalformedJsonError:
-            return rendering.error_400(request, _FakeDB(), "Invalid JSON body.", 400)
-        return {}
-
     @app.api_route("/_test/parameter", methods=["GET", "POST"])
     def parameter(request: Request):
         return {name: rendering.get_parameter(request, name) for name in ("export", "format")}
@@ -292,75 +268,12 @@ def client(counted):
     return counted[0]
 
 
-def test_the_body_is_only_read_when_asked_for(counted):
-    """A request refused before get_json/get_data never has its body read,
-    as in legacy; a request that reads it gets all of it."""
-    client, counter = counted
-    body = b'{"search_for": "' + b"x" * 100_000 + b'"}'
-    headers = {"Content-Type": "application/json"}
-
-    counter.read = 0
-    assert client.post("/_test/refused", content=body, headers=headers).status_code == 403
-    assert counter.read == 0
-
-    counter.read = 0
-    assert client.post("/_test/json", content=body, headers=headers).status_code == 200
-    assert counter.read == len(body)
-
-    counter.read = 0
-    response = client.post("/_test/json", content=body, headers={"Content-Type": "text/plain"})
-    assert response.status_code == 415
-    assert counter.read == 0
-
-
-def test_get_data_returns_the_raw_body(client):
-    """The call shape of query-editor.js: a SPARQL query as the body."""
-    query = 'SELECT ?x WHERE { VALUES ?x { "é" } }'
-    response = client.post(
-        "/_test/data",
-        content=query.encode("utf-8"),
-        headers={"Content-Type": "application/sparql-update"},
-    )
-    assert response.json() == {"data": query}
-
-
 def _werkzeug_get_json(body: bytes, content_type: str):
     """What legacy's request.get_json() does with the same body."""
     request = WerkzeugRequest(
         EnvironBuilder(method="POST", data=body, content_type=content_type).get_environ()
     )
     return request.get_json()
-
-
-@pytest.mark.parametrize(
-    "content_type",
-    [
-        "application/json",
-        "application/json; charset=utf-8",
-        "Application/JSON",
-        "application/vnd.api+json",
-    ],
-)
-def test_get_json_parses_json(client, content_type):
-    body = b'{"search_for": "x"}'
-    response = client.post("/_test/json", content=body, headers={"Content-Type": content_type})
-    assert response.json() == {"parsed": _werkzeug_get_json(body, content_type)}
-
-
-@pytest.mark.parametrize("content_type", ["text/plain", "application/xml", None])
-def test_get_json_gives_werkzeugs_415_page(client, caplog, content_type):
-    """A body with another Content-Type, or none, gets Werkzeug's 415 page."""
-    with pytest.raises(UnsupportedMediaType) as legacy_error:
-        _werkzeug_get_json(b"{}", content_type)
-
-    headers = {} if content_type is None else {"Content-Type": content_type}
-    with caplog.at_level(logging.INFO):
-        response = client.post("/_test/json", content=b"{}", headers=headers)
-    assert response.status_code == 415
-    assert response.content == legacy_error.value.get_body().encode()
-    assert response.headers["content-type"] == "text/html; charset=utf-8"
-    assert "server" not in response.headers
-    assert f"Unknown error in dispatch_request: {legacy_error.value}" in caplog.messages
 
 
 @pytest.mark.parametrize("body", [b"{not json", b""])
@@ -416,11 +329,3 @@ def test_get_parameter(legacy, counted, method, query_string, data, content_type
     # The body is only read for a form, as in legacy.
     form = (content_type or "").startswith(("application/x-www", "multipart/"))
     assert counter.read == (len(body) if form else 0)
-
-
-def test_a_handler_can_catch_malformed_json(client):
-    """The merge handlers answer with their own message."""
-    response = client.post(
-        "/_test/json-caught", content=b"{not json", headers={"Content-Type": "application/json"}
-    )
-    assert response.json() == {"message": "Invalid JSON body.", "code": 400}
