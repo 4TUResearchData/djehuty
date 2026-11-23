@@ -24,7 +24,7 @@ from fastapi.responses import PlainTextResponse
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader
 from werkzeug.exceptions import HTTPException, UnsupportedMediaType
-from werkzeug.http import parse_cookie
+from werkzeug.http import dump_cookie, parse_cookie
 from werkzeug.wrappers import Request as WerkzeugRequest
 
 from djehuty.api.dependencies import get_db, get_token
@@ -86,6 +86,17 @@ def _cookie(request: Request, name: str) -> str | None:
 def cookie_token(request: Request) -> str | None:
     """Port of legacy ``token_from_cookie``: never reads the ``Authorization`` header."""
     return _cookie(request, "djehuty_session")
+
+
+def set_cookie(response: Response, key: str, value: str) -> None:
+    """Port of legacy ``response.set_cookie(key, value, secure=config.in_production)``.
+
+    Werkzeug writes the header, so it is the same as legacy's. Starlette's
+    ``set_cookie`` would add ``SameSite=lax``, put quotes around a value with
+    a ``/``, and write ``Secure`` after ``Path``. A VALUE of None raises
+    ``TypeError``, as in legacy.
+    """
+    response.headers.append("set-cookie", dump_cookie(key, value, secure=config.in_production))
 
 
 def _audit(message: str) -> None:

@@ -377,6 +377,16 @@ class TestAdminMergeAccounts:
         response = page.request.post(f"/admin/users/merge/{action}", data={})
         assert response.status == 403
 
+    @pytest.mark.parametrize("action", ["preview", "execute"])
+    def test_privilege_before_body(self, page: Page, action):
+        """A visitor gets 403 even when the body is not valid JSON."""
+        response = page.request.post(
+            f"/admin/users/merge/{action}",
+            data=b"{not json",
+            headers={"Content-Type": "application/json"},
+        )
+        assert response.status == 403
+
     def test_malformed_json(self, admin_page: Page):
         """Sent as bytes: Playwright would turn a str into a valid JSON string."""
         response = admin_page.request.post(
@@ -748,7 +758,8 @@ class TestAdminImpersonate:
         names = [cookie.split("=", 1)[0] for cookie in cookies]
         assert names == ["impersonator_djehuty_session", "redirect_to", "djehuty_session"]
         assert cookies[0].startswith(f"impersonator_djehuty_session={admin_token};")
-        assert "/admin/users" in cookies[1]
+        # No quotes around the value (Starlette's set_cookie would add them).
+        assert cookies[1].startswith("redirect_to=/admin/users;")
         assert not cookies[2].startswith(f"djehuty_session={admin_token};")
 
         # Werkzeug's defaults

@@ -124,16 +124,18 @@ e-mail.
   `insert_session(uuid, name="Impersonation", override_mfa=True)`.
 - For an account that does not exist, `insert_session` writes nothing and
   returns no token, and legacy crashes while setting the cookie: `500`, no
-  cookies. (FastAPI would not crash; it would send `djehuty_session=None`.)
+  cookies. The port crashes the same way, because it writes the cookies with
+  Werkzeug (see below).
 - Redirects (`302`) to `/my/dashboard`.
 - Sets three cookies, in this order: `impersonator_djehuty_session` (the
   admin's own token), `redirect_to` = `/admin/users`, and `djehuty_session`
   (the new token).
 - The cookies get Werkzeug's default settings: sent on every page (path
   `/`), readable by JavaScript (not `HttpOnly`), no `SameSite`, and only sent
-  over HTTPS in production (`secure=config.in_production`). FastAPI's
-  `set_cookie` adds `SameSite=lax` unless told otherwise, so the port must
-  pass `samesite=None`.
+  over HTTPS in production (`secure=config.in_production`). The port writes
+  the cookies with Werkzeug's `dump_cookie`, as legacy does. Starlette's
+  `set_cookie` (the one FastAPI uses) would add `SameSite=lax`, put quotes
+  around `/admin/users`, and write `Secure` after `Path`.
 - An invalid UUID gives `404`.
 
 ### Maintenance buttons
@@ -221,3 +223,7 @@ name: the merge routes and the report exports.
 **The `Server` header.** Legacy adds `Server: <site name>` to every response
 it builds itself (pages, JSON, errors, `204`). Werkzeug's own error pages
 (`415`) and the redirects do not get it. FastAPI does not add it by itself.
+
+**Redirects.** Legacy builds them with Werkzeug's `redirect()`, which adds a
+short HTML page as the body. The port uses `RedirectResponse`, as the review
+port does: the same status and `Location`, but no body and no `Content-Type`.

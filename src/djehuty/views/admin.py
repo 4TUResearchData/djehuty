@@ -13,22 +13,32 @@ from datetime import datetime
 from io import StringIO
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import RedirectResponse
 
 from djehuty.api.dependencies import get_db
+from djehuty.services import email as email_service
+from djehuty.utils.convenience import value_or_none
 from djehuty.views.rendering import (
+    MalformedJsonError,
     accepts_html,
     cookie_token,
     error_400,
+    error_405,
     error_406,
+    error_500,
+    get_json,
     get_parameter,
     html_error,
     legacy_response,
     render_page,
+    set_cookie,
 )
+from djehuty.web import validator
+from djehuty.web.config import config
 
 _log = logging.getLogger(__name__)
 
-router = APIRouter(tags=["Admin"])
+router = APIRouter(tags=["Admin"], include_in_schema=False)
 
 # Legacy routes have no method list, so a handler answers every method unless
 # it checks the method itself. FastAPI needs a list: these are the standard
@@ -76,7 +86,7 @@ def _export_report_in_format(
 # ---------------------------------------------------------------------------
 
 
-@router.api_route("/admin/quota-requests", methods=ANY_METHOD, include_in_schema=False)
+@router.api_route("/admin/quota-requests", methods=ANY_METHOD)
 def admin_quota_requests(request: Request, db=Depends(get_db)):
     """Implements /admin/quota-requests."""
     if not accepts_html(request):
@@ -90,7 +100,7 @@ def admin_quota_requests(request: Request, db=Depends(get_db)):
     return render_page(request, db, "admin/quota_requests.html", quota_requests=quota_requests)
 
 
-@router.api_route("/admin/dashboard", methods=ANY_METHOD, include_in_schema=False)
+@router.api_route("/admin/dashboard", methods=ANY_METHOD)
 def admin_dashboard(request: Request, db=Depends(get_db)):
     """Implements /admin/dashboard."""
     if not accepts_html(request):
@@ -104,7 +114,7 @@ def admin_dashboard(request: Request, db=Depends(get_db)):
     return render_page(request, db, "admin/dashboard.html", missing_dois=len(missing_doi_items))
 
 
-@router.api_route("/admin/users", methods=ANY_METHOD, include_in_schema=False)
+@router.api_route("/admin/users", methods=ANY_METHOD)
 def admin_users(request: Request, db=Depends(get_db)):
     """Implements /admin/users."""
     if not accepts_html(request):
@@ -118,7 +128,7 @@ def admin_users(request: Request, db=Depends(get_db)):
     return render_page(request, db, "admin/users.html", accounts=accounts)
 
 
-@router.api_route("/admin/users/merge", methods=ANY_METHOD, include_in_schema=False)
+@router.api_route("/admin/users/merge", methods=ANY_METHOD)
 def admin_users_merge(request: Request, db=Depends(get_db)):
     """Implements /admin/users/merge."""
     if not accepts_html(request):
@@ -131,7 +141,7 @@ def admin_users_merge(request: Request, db=Depends(get_db)):
     return render_page(request, db, "admin/merge_accounts.html")
 
 
-@router.api_route("/admin/exploratory", methods=ANY_METHOD, include_in_schema=False)
+@router.api_route("/admin/exploratory", methods=ANY_METHOD)
 def admin_exploratory(request: Request, db=Depends(get_db)):
     """Implements /admin/exploratory."""
     if not accepts_html(request):
@@ -144,7 +154,7 @@ def admin_exploratory(request: Request, db=Depends(get_db)):
     return render_page(request, db, "admin/exploratory.html")
 
 
-@router.api_route("/admin/update-published-dataset", methods=ANY_METHOD, include_in_schema=False)
+@router.api_route("/admin/update-published-dataset", methods=ANY_METHOD)
 def admin_update_published_dataset(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset."""
     if not accepts_html(request):
@@ -157,9 +167,7 @@ def admin_update_published_dataset(request: Request, db=Depends(get_db)):
     return render_page(request, db, "admin/update_published_dataset/dashboard.html")
 
 
-@router.api_route(
-    "/admin/update-published-dataset/embargos", methods=ANY_METHOD, include_in_schema=False
-)
+@router.api_route("/admin/update-published-dataset/embargos", methods=ANY_METHOD)
 def admin_embargo(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/embargos."""
     if not accepts_html(request):
@@ -172,9 +180,7 @@ def admin_embargo(request: Request, db=Depends(get_db)):
     return render_page(request, db, "admin/update_published_dataset/embargos.html")
 
 
-@router.api_route(
-    "/admin/update-published-dataset/license", methods=ANY_METHOD, include_in_schema=False
-)
+@router.api_route("/admin/update-published-dataset/license", methods=ANY_METHOD)
 def admin_license(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/license."""
     if not accepts_html(request):
@@ -190,9 +196,7 @@ def admin_license(request: Request, db=Depends(get_db)):
     )
 
 
-@router.api_route(
-    "/admin/update-published-dataset/retract", methods=ANY_METHOD, include_in_schema=False
-)
+@router.api_route("/admin/update-published-dataset/retract", methods=ANY_METHOD)
 def admin_retract(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/retract."""
     if not accepts_html(request):
@@ -205,9 +209,7 @@ def admin_retract(request: Request, db=Depends(get_db)):
     return render_page(request, db, "admin/update_published_dataset/retract.html")
 
 
-@router.api_route(
-    "/admin/update-published-dataset/remove-files", methods=ANY_METHOD, include_in_schema=False
-)
+@router.api_route("/admin/update-published-dataset/remove-files", methods=ANY_METHOD)
 def admin_remove_files(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/remove-files."""
     if not accepts_html(request):
@@ -220,7 +222,7 @@ def admin_remove_files(request: Request, db=Depends(get_db)):
     return render_page(request, db, "admin/update_published_dataset/remove_files.html")
 
 
-@router.api_route("/admin/reports", methods=ANY_METHOD, include_in_schema=False)
+@router.api_route("/admin/reports", methods=ANY_METHOD)
 def admin_reports(request: Request, db=Depends(get_db)):
     """Implements /admin/reports."""
     if not accepts_html(request):
@@ -233,7 +235,7 @@ def admin_reports(request: Request, db=Depends(get_db)):
     return render_page(request, db, "admin/reports/dashboard.html")
 
 
-@router.api_route("/admin/reports/restricted_datasets", methods=ANY_METHOD, include_in_schema=False)
+@router.api_route("/admin/reports/restricted_datasets", methods=ANY_METHOD)
 def admin_reports_restricted_datasets(request: Request, db=Depends(get_db)):
     """Implements /admin/reports/restricted_datasets."""
     if not accepts_html(request):
@@ -260,7 +262,7 @@ def admin_reports_restricted_datasets(request: Request, db=Depends(get_db)):
     )
 
 
-@router.api_route("/admin/reports/embargoed_datasets", methods=ANY_METHOD, include_in_schema=False)
+@router.api_route("/admin/reports/embargoed_datasets", methods=ANY_METHOD)
 def admin_reports_embargoed_datasets(request: Request, db=Depends(get_db)):
     """Implements /admin/reports/embargoed_datasets."""
     if not accepts_html(request):
@@ -285,3 +287,219 @@ def admin_reports_embargoed_datasets(request: Request, db=Depends(get_db)):
     return render_page(
         request, db, "admin/reports/embargoed_datasets.html", datasets=embargoed_datasets
     )
+
+
+# ---------------------------------------------------------------------------
+# Quota requests
+# ---------------------------------------------------------------------------
+
+
+def _process_quota_request(request: Request, db, quota_request_uuid: str, status: str):
+    """Port of legacy ``__process_quota_request``."""
+    token = cookie_token(request)
+    if not db.may_review_quotas(token):
+        return html_error(request, db, 403)
+
+    if not validator.is_valid_uuid(quota_request_uuid):
+        return error_400(request, db, "Invalid quota request UUID.", "InvalidQuotaRequestUUIError")
+
+    if db.update_quota_request(quota_request_uuid, status=status):
+        if status == "approved":
+            try:
+                record = db.quota_requests(quota_request_uuid=quota_request_uuid)[0]
+                subject = "Quota request approved"
+                requested_size = int(record["requested_size"] / 1000000000)
+                email_service.send_templated_email(
+                    db,
+                    [record["email"]],
+                    subject,
+                    "quota_approved",
+                    title=subject,
+                    email_address=record["email"],
+                    first_name=record["first_name"],
+                    requested_size=requested_size,
+                    base_url=config.base_url,
+                    support_email=config.support_email_address,
+                )
+            except (IndexError, KeyError):
+                _log.error("Unable to send e-mail for quota request %s.", quota_request_uuid)
+        return RedirectResponse("/admin/quota-requests", status_code=302)
+
+    return error_500()
+
+
+@router.api_route("/admin/approve-quota-request/{quota_request_uuid}", methods=ANY_METHOD)
+def admin_approve_quota_request(quota_request_uuid: str, request: Request, db=Depends(get_db)):
+    """Implements /admin/approve-quota-request/<id>."""
+    return _process_quota_request(request, db, quota_request_uuid, "approved")
+
+
+@router.api_route("/admin/deny-quota-request/{quota_request_uuid}", methods=ANY_METHOD)
+def admin_deny_quota_request(quota_request_uuid: str, request: Request, db=Depends(get_db)):
+    """Implements /admin/deny-quota-request/<id>."""
+    return _process_quota_request(request, db, quota_request_uuid, "denied")
+
+
+# ---------------------------------------------------------------------------
+# Merging accounts
+# ---------------------------------------------------------------------------
+
+
+def _lookup_account_for_merge(db, email):
+    """Port of legacy ``__lookup_account_for_merge``.
+
+    Returns (account, error_message). Exactly one of the two is None.
+    """
+    if not isinstance(email, str) or not email.strip():
+        return None, "E-mail address is required."
+    account = db.account_by_email(email.strip())
+    if account is None:
+        return None, f"No account found for '{email}'."
+    return account, None
+
+
+def _merge_summary(account):
+    """The account fields the merge preview shows."""
+    return {
+        "uuid": account["uuid"],
+        "email": account.get("email"),
+        "first_name": account.get("first_name"),
+        "last_name": account.get("last_name"),
+    }
+
+
+@router.api_route("/admin/users/merge/preview", methods=ANY_METHOD)
+def admin_users_merge_preview(request: Request, db=Depends(get_db)):
+    """Implements /admin/users/merge/preview."""
+    if request.method != "POST":
+        return error_405(["POST"])
+
+    token = cookie_token(request)
+    if not db.may_administer(token):
+        return html_error(request, db, 403)
+
+    try:
+        parameters = get_json(request)
+    except MalformedJsonError:
+        return error_400(request, db, "Invalid JSON body.", 400)
+
+    from_email = value_or_none(parameters, "from_email")
+    to_email = value_or_none(parameters, "to_email")
+
+    from_account, error = _lookup_account_for_merge(db, from_email)
+    if error is not None:
+        return error_400(request, db, f"Source account: {error}", 400)
+
+    to_account, error = _lookup_account_for_merge(db, to_email)
+    if error is not None:
+        return error_400(request, db, f"Target account: {error}", 400)
+
+    if from_account["uuid"] == to_account["uuid"]:
+        return error_400(request, db, "Source and target accounts are the same.", 400)
+
+    containers = db.containers_for_account_merge(from_account["uuid"])
+
+    return legacy_response(
+        json.dumps(
+            {
+                "from_account": _merge_summary(from_account),
+                "to_account": _merge_summary(to_account),
+                "containers": containers,
+            }
+        )
+    )
+
+
+@router.api_route("/admin/users/merge/execute", methods=ANY_METHOD)
+def admin_users_merge_execute(request: Request, db=Depends(get_db)):
+    """Implements /admin/users/merge/execute."""
+    if request.method != "POST":
+        return error_405(["POST"])
+
+    token = cookie_token(request)
+    if not db.may_administer(token):
+        return html_error(request, db, 403)
+
+    admin_account = db.account_by_session_token(token)
+    admin_uuid = value_or_none(admin_account, "uuid")
+
+    try:
+        parameters = get_json(request)
+    except MalformedJsonError:
+        return error_400(request, db, "Invalid JSON body.", 400)
+
+    from_uuid = value_or_none(parameters, "from_account_uuid")
+    to_uuid = value_or_none(parameters, "to_account_uuid")
+
+    if not validator.is_valid_uuid(from_uuid):
+        return error_400(request, db, "Invalid source account UUID.", 400)
+    if not validator.is_valid_uuid(to_uuid):
+        return error_400(request, db, "Invalid target account UUID.", 400)
+    if from_uuid == to_uuid:
+        return error_400(request, db, "Source and target accounts are the same.", 400)
+
+    from_account = db.account_by_uuid(from_uuid)
+    to_account = db.account_by_uuid(to_uuid)
+    if from_account is None:
+        return error_400(request, db, "Source account does not exist.", 400)
+    if to_account is None:
+        return error_400(request, db, "Target account does not exist.", 400)
+
+    containers = db.containers_for_account_merge(from_uuid)
+    container_uuids = [value_or_none(container, "container_uuid") for container in containers]
+    container_count = len(containers)
+    if not db.merge_account_ownership(from_uuid, to_uuid):
+        _log.error("Account merge from %s to %s failed.", from_uuid, to_uuid)
+        return error_500("Failed to merge accounts.")
+
+    _log.info(
+        "Admin %s merged %s containers from account %s to account %s. Moved containers: %s.",
+        admin_uuid,
+        container_count,
+        from_uuid,
+        to_uuid,
+        ", ".join(filter(None, container_uuids)) or "(none)",
+    )
+    db.cache.invalidate_all()
+
+    return legacy_response(
+        json.dumps(
+            {
+                "moved_containers": container_count,
+                "from_account_uuid": from_uuid,
+                "to_account_uuid": to_uuid,
+            }
+        )
+    )
+
+
+# ---------------------------------------------------------------------------
+# Impersonation
+# ---------------------------------------------------------------------------
+
+
+@router.api_route("/admin/impersonate/{account_uuid}", methods=ANY_METHOD)
+def admin_impersonate(account_uuid: str, request: Request, db=Depends(get_db)):
+    """Implements /admin/impersonate/<id>."""
+    if not accepts_html(request):
+        return error_406("text/html")
+
+    if not validator.is_valid_uuid(account_uuid):
+        return html_error(request, db, 404)
+
+    token = cookie_token(request)
+    if not db.may_impersonate(token):
+        return html_error(request, db, 403)
+
+    response = RedirectResponse("/my/dashboard", status_code=302)
+    # /logout uses these two cookies to switch back to the administrator's
+    # own session and to send them back to /admin/users.
+    set_cookie(response, "impersonator_djehuty_session", token)
+    set_cookie(response, "redirect_to", "/admin/users")
+
+    # A new session for the account to impersonate. For an account that does
+    # not exist, new_token is None and set_cookie raises TypeError: a 500
+    # without cookies, as in legacy.
+    new_token, _, _ = db.insert_session(account_uuid, name="Impersonation", override_mfa=True)
+    set_cookie(response, "djehuty_session", new_token)
+    return response
