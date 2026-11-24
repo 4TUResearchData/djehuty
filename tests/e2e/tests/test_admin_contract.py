@@ -842,6 +842,8 @@ class TestAdminImpersonate:
         assert admin_page.request.get("/admin/dashboard").status == 200
 
     def test_redirect_and_cookies(self, admin_page: Page):
+        """The redirect, the three cookies, and the session the browser now
+        holds."""
         admin_token = _admin_token(admin_page)
         other = get_non_admin_account()
 
@@ -868,6 +870,13 @@ class TestAdminImpersonate:
         # The browser now holds the other account's session, which is not an
         # administrator.
         assert admin_page.request.get("/admin/dashboard").status == 403
+
+        # The other account's dashboard lists its sessions by name. It marks
+        # the browser's own session as "Current session", but only when the
+        # session cannot be edited.
+        dashboard = admin_page.request.get("/my/dashboard")
+        assert dashboard.status == 200
+        assert 'Impersonation <span class="active-badge">Current session</span>' in dashboard.text()
 
 
 # ---------------------------------------------------------------------------

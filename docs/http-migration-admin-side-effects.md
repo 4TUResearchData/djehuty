@@ -59,8 +59,10 @@ or an unknown format, gives `400`.
 - Marks the request as approved: `update_quota_request(uuid,
   status="approved")`. If that fails: `500`.
 - E-mails the requester: template `quota_approved`, subject
-  `Quota request approved`. If the e-mail cannot be prepared, the error is
-  logged and the request still succeeds.
+  `Quota request approved`. The e-mail has the requester's first name, the
+  requested size in gigabytes, a link to `config.base_url` + `/feedback`,
+  and `config.support_email_address`. If the e-mail cannot be prepared, the
+  error is logged and the request still succeeds.
 - Redirects (`302`) to `/admin/quota-requests`.
 - Does not check that the request exists: an unknown UUID changes nothing
   and also redirects.

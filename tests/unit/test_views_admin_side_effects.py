@@ -2,10 +2,11 @@
 
 The e2e tests cannot see e-mails, requests to DataCite, the cache, the log
 lines or what is sent to the database, and cannot make a database call fail.
-Their admin account may not recalculate statistics, and their seed datasets
-have a single version and no embargo. These tests cover those cases on the
-new stack only, with a fake database. The log lines matter: for admin
-actions, the log is the only record of who did what.
+Their admin account may not recalculate statistics, their server has the
+second login step turned off, and their seed datasets have a single version
+and no embargo. These tests cover those cases on the new stack only, with a
+fake database. The log lines matter: for admin actions, the log is the only
+record of who did what.
 
 The expected values come from legacy: they are the AS-IS contract, so only
 change them when the contract changes. The one exception is the logger name:
@@ -166,6 +167,9 @@ class _FakeDB:
     def may_recalculate_statistics(self, token, account=None):
         return token == ADMIN
 
+    def may_impersonate(self, token, account=None):
+        return token == ADMIN
+
     def may_receive_email_notifications(self, email_address):
         return True
 
@@ -260,6 +264,13 @@ class _FakeDB:
     def delete_all_sessions(self):
         self.calls.append(("delete_all_sessions",))
 
+    def insert_session(
+        self, account_uuid, name=None, token=None, editable=False, override_mfa=False
+    ):
+        options = {"name": name, "token": token, "editable": editable, "override_mfa": override_mfa}
+        self.calls.append(("insert_session", account_uuid, options))
+        return "impersonation-token", None, "session-uuid"
+
     def __getattr__(self, name):
         # Everything else the page context asks for.
         return lambda *args, **kwargs: []
@@ -270,12 +281,15 @@ class _Outbox:
 
     def __init__(self):
         self.sent = []
+        # The text and HTML of each e-mail, in the same order as sent.
+        self.bodies = []
 
     def is_properly_configured(self):
         return True
 
     def send_email(self, recipient, subject, plaintext, html):
         self.sent.append((recipient, subject))
+        self.bodies.append((plaintext, html))
         return True
 
 
@@ -389,6 +403,21 @@ def test_a_quota_request_is_resolved(outbox, caplog, action, status, emails):
     assert _log_lines(caplog) == []
 
 
+def test_the_approval_email(outbox, monkeypatch):
+    """The quota_approved template, with the requester's first name, the
+    requested size in gigabytes, and where to ask questions."""
+    monkeypatch.setattr(config, "base_url", "https://data.example.org")
+    monkeypatch.setattr(config, "support_email_address", "support@example.org")
+    db = _FakeDB()
+    assert _get(db, f"/admin/approve-quota-request/{QUOTA_UUID}").status_code == 302
+    [(text, html)] = outbox.bodies
+    for body in (text, html):
+        assert "Dear Ada," in body
+        assert "Your quota request of 5 gigabytes has been approved" in body
+        assert "support@example.org" in body
+        assert "https://data.example.org/feedback" in body
+
+
 @pytest.mark.parametrize(
     "quota_record",
     [None, {"first_name": "Ada", "requested_size": 5_000_000_000}],
@@ -460,6 +489,23 @@ def test_a_failed_merge_gives_500(caplog):
         ("ERROR", f"Account merge from {FROM_UUID} to {TO_UUID} failed."),
         ("AUDIT", "Failed to merge accounts."),
     ]
+
+
+# ---------------------------------------------------------------------------
+# Impersonation
+# ---------------------------------------------------------------------------
+
+
+def test_impersonation_starts_a_session_without_a_second_login_step(caplog):
+    """The new session skips the second login step of accounts that have one
+    (override_mfa). The e2e server turns the second login step off
+    (disable-2fa), so the e2e tests cannot see this; they check the rest of
+    the session."""
+    db = _FakeDB()
+    assert _get(db, f"/admin/impersonate/{TO_UUID}").status_code == 302
+    options = {"name": "Impersonation", "token": None, "editable": False, "override_mfa": True}
+    assert db.calls == [("insert_session", TO_UUID, options)]
+    assert _log_lines(caplog) == []
 
 
 # ---------------------------------------------------------------------------
