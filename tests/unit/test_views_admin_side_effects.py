@@ -73,6 +73,27 @@ REMOVAL = {
     "expected_doi": "10.5074/d.v2",
     "file_uuids": [FILE_A["uuid"]],
 }
+# Change the licence of the latest version (3) from CC BY to CC0. The
+# container has a DOI of its own, so DataCite gets two records: the container
+# DOI first, then the version DOI.
+CC_BY = "https://creativecommons.org/licenses/by/4.0/"
+CC0 = "https://creativecommons.org/publicdomain/zero/1.0/"
+CONTAINER_DOI = "10.5074/d"
+LATEST_RECORD = {
+    "uuid": VERSION_3,
+    "version": 3,
+    "container_doi": CONTAINER_DOI,
+    "license_url": CC_BY,
+}
+LICENSE_CHANGE = {
+    "container_uuid": CONTAINER_UUID,
+    "dataset_uuid": VERSION_3,
+    "new_license_url": CC0,
+    "owner_account_uuid": OWNER_UUID,
+}
+# The calls to datacite.update_item_doi for the two records.
+SEND_CONTAINER_DOI = ("update_item_doi", CONTAINER_UUID, "dataset", None, False, CONTAINER_DOI)
+SEND_VERSION_DOI = ("update_item_doi", CONTAINER_UUID, "dataset", 3, False, None)
 
 
 class _Cache:
@@ -105,6 +126,8 @@ class _FakeDB:
         files=None,
         embargo_ok=True,
         removal_fails_on=None,
+        license_write_ok=True,
+        license_undo_ok=True,
     ):
         self.dataset_rows = dataset_rows
         self.update_ok = update_ok
@@ -121,6 +144,10 @@ class _FakeDB:
         # The file the removal stops at, as admin_remove_files_from_version
         # does when the database refuses one.
         self.removal_fails_on = removal_fails_on
+        # The result of the first admin_update_license call (the new licence),
+        # and of the next one (the undo).
+        self.license_write_ok = license_write_ok
+        self.license_undo_ok = license_undo_ok
         self.calls = []
         self.cache = _Cache(self.calls)
         # The arguments of each datasets() call: the search sends its query there.
@@ -161,6 +188,25 @@ class _FakeDB:
     def admin_update_embargo(self, dataset_uuid, new_embargo_until_date):
         self.calls.append(("admin_update_embargo", dataset_uuid, new_embargo_until_date))
         return self.embargo_ok
+
+    def licenses(self):
+        return [{"url": CC_BY}, {"url": CC0}]
+
+    def admin_update_license(
+        self, container_uuid, dataset_uuid, new_license_url, admin_uuid, owner_account_uuid=None
+    ):
+        is_undo = any(call[0] == "admin_update_license" for call in self.calls)
+        self.calls.append(
+            (
+                "admin_update_license",
+                container_uuid,
+                dataset_uuid,
+                new_license_url,
+                admin_uuid,
+                owner_account_uuid,
+            )
+        )
+        return self.license_undo_ok if is_undo else self.license_write_ok
 
     def admin_remove_files_from_version(
         self, container_uuid, dataset_uuid, file_uuids, admin_account_uuid, owner_account_uuid=None
@@ -258,6 +304,30 @@ def datacite_updates(monkeypatch):
     monkeypatch.setattr(datacite, "update_item_doi", _update)
     monkeypatch.setattr(config, "datacite_prefix", "10.5074")
     return updates
+
+
+@pytest.fixture
+def license_datacite(monkeypatch):
+    """Replaces the DataCite update for the licence tests, in production.
+    Each call is added to the fake database's calls, so a test sees the order
+    of the licence writes and the DataCite updates. DataCite refuses the
+    calls whose number is in ``refused`` (1 is the first call)."""
+    updates = SimpleNamespace(refused=set())
+
+    def _update(db, item_id, version=None, item_type="dataset", from_draft=True, doi=None):
+        db.calls.append(("update_item_doi", item_id, item_type, version, from_draft, doi))
+        number = sum(1 for call in db.calls if call[0] == "update_item_doi")
+        return number not in updates.refused
+
+    monkeypatch.setattr(datacite, "update_item_doi", _update)
+    monkeypatch.setattr(config, "in_production", True)
+    monkeypatch.setattr(config, "in_preproduction", False)
+    return updates
+
+
+def _license_write(url, owner: str | None = OWNER_UUID):
+    """The admin_update_license call that writes URL."""
+    return ("admin_update_license", CONTAINER_UUID, VERSION_3, url, ADMIN_UUID, owner)
 
 
 def _get(db, path):
@@ -512,7 +582,7 @@ def test_clear_sessions(caplog):
 
 
 # ---------------------------------------------------------------------------
-# Update published dataset: the search, embargos and removing files
+# Update published dataset: the search, embargos, licences and removing files
 # ---------------------------------------------------------------------------
 
 
@@ -590,6 +660,205 @@ def test_the_embargo_update_always_gives_204(embargo_ok):
     )
     assert response.status_code == 204
     assert db.calls == [("admin_update_embargo", VERSION_2, "2030-01-01")]
+
+
+@pytest.mark.usefixtures("license_datacite")
+def test_a_licence_change_looks_up_the_latest_version_in_its_container():
+    """The database only changes the latest published version, so the lookup
+    asks for that version. It is not read from the cache."""
+    db = _FakeDB(dataset_rows=[LATEST_RECORD])
+    assert _put_json(db, f"{UPDATE}/license/update", LICENSE_CHANGE).status_code == 204
+    assert db.dataset_queries == [
+        {
+            "dataset_uuid": VERSION_3,
+            "container_uuid": CONTAINER_UUID,
+            "is_published": True,
+            "is_latest": True,
+            "use_cache": False,
+            "limit": 1,
+        }
+    ]
+
+
+@pytest.mark.usefixtures("license_datacite")
+@pytest.mark.parametrize(
+    "record, sent",
+    [
+        (LATEST_RECORD, [SEND_CONTAINER_DOI, SEND_VERSION_DOI]),
+        ({**LATEST_RECORD, "container_doi": None}, [SEND_VERSION_DOI]),
+    ],
+    ids=["container-doi", "no-container-doi"],
+)
+@pytest.mark.parametrize("owner", [OWNER_UUID, None], ids=["owner", "no-owner"])
+def test_a_licence_change_updates_the_doi_records(caplog, record, sent, owner):
+    """In production, the licence is written, then both DOI records are
+    updated from the published version: the container DOI first, because the
+    approval e-mail cites it. A dataset without a container DOI only has the
+    version DOI. The database is told who made the change and whose dataset
+    it is (None when the request names no owner)."""
+    body = {key: value for key, value in LICENSE_CHANGE.items() if key != "owner_account_uuid"}
+    if owner is not None:
+        body["owner_account_uuid"] = owner
+    db = _FakeDB(dataset_rows=[record])
+    assert _put_json(db, f"{UPDATE}/license/update", body).status_code == 204
+    assert db.calls == [_license_write(CC0, owner), *sent]
+    assert _log_lines(caplog) == []
+
+
+@pytest.mark.usefixtures("license_datacite")
+@pytest.mark.parametrize(
+    "in_production, in_preproduction",
+    [(False, False), (True, True)],
+    ids=["development", "preproduction"],
+)
+def test_a_licence_change_outside_production_only_changes_the_database(
+    monkeypatch, in_production, in_preproduction
+):
+    monkeypatch.setattr(config, "in_production", in_production)
+    monkeypatch.setattr(config, "in_preproduction", in_preproduction)
+    db = _FakeDB(dataset_rows=[LATEST_RECORD])
+    assert _put_json(db, f"{UPDATE}/license/update", LICENSE_CHANGE).status_code == 204
+    assert db.calls == [_license_write(CC0)]
+
+
+@pytest.mark.usefixtures("license_datacite")
+def test_a_licence_change_of_an_unknown_version_changes_nothing():
+    """The version is looked up before anything is written."""
+    db = _FakeDB(dataset_rows=[])
+    assert _put_json(db, f"{UPDATE}/license/update", LICENSE_CHANGE).status_code == 404
+    assert db.calls == []
+
+
+@pytest.mark.usefixtures("license_datacite")
+def test_a_failed_licence_write_sends_nothing_to_datacite(caplog):
+    db = _FakeDB(dataset_rows=[LATEST_RECORD], license_write_ok=False)
+    assert _put_json(db, f"{UPDATE}/license/update", LICENSE_CHANGE).status_code == 500
+    assert db.calls == [_license_write(CC0)]
+    assert _log_lines(caplog) == [("AUDIT", "An unexpected error has occurred (HTTP 500).")]
+
+
+@pytest.mark.parametrize(
+    "record, refused, calls, failed_name",
+    [
+        # Nothing was accepted, so nothing is sent again.
+        (
+            LATEST_RECORD,
+            {1},
+            [_license_write(CC0), SEND_CONTAINER_DOI, _license_write(CC_BY)],
+            CONTAINER_DOI,
+        ),
+        # The container record was accepted, so it is sent again after the
+        # undo, to state the previous licence.
+        (
+            LATEST_RECORD,
+            {2},
+            [
+                _license_write(CC0),
+                SEND_CONTAINER_DOI,
+                SEND_VERSION_DOI,
+                _license_write(CC_BY),
+                SEND_CONTAINER_DOI,
+            ],
+            "version 3",
+        ),
+        # The dataset had no licence: the undo writes None, which clears it.
+        (
+            {**LATEST_RECORD, "license_url": None},
+            {2},
+            [
+                _license_write(CC0),
+                SEND_CONTAINER_DOI,
+                SEND_VERSION_DOI,
+                _license_write(None),
+                SEND_CONTAINER_DOI,
+            ],
+            "version 3",
+        ),
+    ],
+    ids=["container-refused", "version-refused", "no-previous-licence"],
+)
+def test_a_refused_doi_record_undoes_the_licence_change(
+    license_datacite, caplog, record, refused, calls, failed_name
+):
+    """The previous licence is written back before the accepted records are
+    sent again, so they are built from it. The answer is 502 and the audit
+    line names the record DataCite refused."""
+    license_datacite.refused = refused
+    db = _FakeDB(dataset_rows=[record])
+    response = _put_json(db, f"{UPDATE}/license/update", LICENSE_CHANGE)
+    assert response.status_code == 502
+    assert response.json() == {
+        "message": (
+            "The DOI record could not be updated, so nothing was changed. Please try again later."
+        ),
+        "code": "DoiUpdateFailed",
+    }
+    assert db.calls == calls
+    assert _log_lines(caplog) == [
+        (
+            "ERROR",
+            f"Updating DOI record {failed_name} failed; reverting the licence change for "
+            f"{VERSION_3}.",
+        ),
+        (
+            "AUDIT",
+            f"Undid the licence change for {VERSION_3} because DOI record {failed_name} "
+            "could not be updated.",
+        ),
+    ]
+    assert [r.name for r in caplog.records if r.levelname == "AUDIT"] == ["djehuty.views.admin"]
+
+
+@pytest.mark.parametrize(
+    "refused, undo_ok, calls, failed_name, audit_line",
+    [
+        # Rare (DataCite goes down partway): it refuses the version record,
+        # then the container record when it is sent again. The container
+        # record keeps the new licence.
+        (
+            {2, 3},
+            True,
+            [
+                _license_write(CC0),
+                SEND_CONTAINER_DOI,
+                SEND_VERSION_DOI,
+                _license_write(CC_BY),
+                SEND_CONTAINER_DOI,
+            ],
+            "version 3",
+            f"The licence for {VERSION_3} was reverted, but DOI record {CONTAINER_DOI} still "
+            "states the new licence; they are now out of step.",
+        ),
+        # The database cannot write the previous licence back: the database
+        # keeps the new licence.
+        (
+            {1},
+            False,
+            [_license_write(CC0), SEND_CONTAINER_DOI, _license_write(CC_BY)],
+            CONTAINER_DOI,
+            f"Reverting the licence for {VERSION_3} ALSO failed; the licence and the DOI "
+            "records are now out of step.",
+        ),
+    ],
+    ids=["resend-refused", "undo-not-written"],
+)
+def test_a_failed_undo_gives_500(
+    license_datacite, caplog, refused, undo_ok, calls, failed_name, audit_line
+):
+    """The database and DataCite now state different licences. The answer is
+    500, not 502, because 502 tells the administrator nothing was changed."""
+    license_datacite.refused = refused
+    db = _FakeDB(dataset_rows=[LATEST_RECORD], license_undo_ok=undo_ok)
+    assert _put_json(db, f"{UPDATE}/license/update", LICENSE_CHANGE).status_code == 500
+    assert db.calls == calls
+    assert _log_lines(caplog) == [
+        (
+            "ERROR",
+            f"Updating DOI record {failed_name} failed; reverting the licence change for "
+            f"{VERSION_3}.",
+        ),
+        ("AUDIT", audit_line),
+    ]
 
 
 @pytest.mark.parametrize("owner", [None, OWNER_UUID])

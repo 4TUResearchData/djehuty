@@ -89,18 +89,27 @@ e-mail.
 
 `/admin/update-published-dataset/license/update`
 
-- Looks up the latest published version
-  (`datasets(..., is_published=True, is_latest=True)`); none gives `404`.
+- The new licence must be one of `licenses()`; otherwise `400` with the code
+  `UnknownLicense`.
+- Looks up the latest published version of the container, not from the
+  cache (`datasets(dataset_uuid=..., container_uuid=..., is_published=True,
+  is_latest=True, use_cache=False, limit=1)`); none gives `404`.
 - Changes the licence: `admin_update_license(container_uuid, dataset_uuid,
-  url, admin_uuid, owner_account_uuid=...)`. If that fails: `500`.
+  url, admin_uuid, owner_account_uuid=...)`. The database uses the owner's
+  UUID, if the request sends one, to clear that account's cache. If that
+  fails: `500`.
 - Only in production (and not in preproduction), it then updates DataCite:
   first the container DOI (`update_item_doi(..., version=None,
-  doi=<container DOI>)`, only if the dataset has one), then the version DOI.
+  from_draft=False, doi=<container DOI>)`, only if the dataset has one), then
+  the version DOI (`update_item_doi(..., version=<n>, from_draft=False)`).
 - If DataCite refuses one, it undoes the change: it writes the previous
   licence back (`None` clears it), then sends the records DataCite already
   accepted again, so they state the old licence. It logs an audit line and
-  answers `502` with the JSON error code `DoiUpdateFailed`. If the undo
-  itself fails: `500`.
+  answers `502` with the JSON error code `DoiUpdateFailed`.
+- If the undo itself fails (the previous licence cannot be written back, or
+  DataCite refuses a record when it is sent again), the database and
+  DataCite now state different licences: `500`, with an audit line that
+  says so.
 
 `/admin/update-published-dataset/remove-files/execute`
 
@@ -182,7 +191,11 @@ keeps these lines:
   `Updating DOI record <record> failed; reverting the licence change for <dataset uuid>.`
   and, after a successful undo, the audit line
   `Undid the licence change for <dataset uuid> because DOI record <record> could not be updated.`
-  (`<record>` is the container DOI, or `version <n>`.)
+  (`<record>` is the container DOI, or `version <n>`.) When the undo fails,
+  the audit line of the `500` is
+  `Reverting the licence for <dataset uuid> ALSO failed; the licence and the DOI records are now out of step.`
+  or
+  `The licence for <dataset uuid> was reverted, but DOI record <record> still states the new licence; they are now out of step.`
 - `remove-files/execute` writes the audit line
   `Removed <n> of <total> file(s), then failed on <file>. The removed files are detached; the rest were left in place.`
   when it stops halfway (`<file>` is the file's name, or its UUID when it has

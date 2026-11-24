@@ -1,7 +1,7 @@
 """The admin actions on the new stack answer and act like legacy.
 
 Covers the quota approve and deny links, the account merge, impersonation,
-/admin/sparql, the maintenance buttons, and the search, embargo and
+/admin/sparql, the maintenance buttons, and the search, embargo, licence and
 remove-files routes of /admin/update-published-dataset. Each request goes to
 the legacy WSGI app (djehuty.web.wsgi.WebServer) and to the new app, each with
 its own fake database, and the two are compared: the answer, the database
@@ -114,6 +114,7 @@ VERSION_RECORDS = {
         "container_uuid": UPDATED_CONTAINER,
         "account_uuid": "owner-uuid",
         "title": "Café data",
+        "description": "Description",
         "doi": f"10.5074/updated.v{number}",
         "version": number,
         "published_date": f"202{number}-01-01T10:00:00",
@@ -122,12 +123,20 @@ VERSION_RECORDS = {
     }
     for number, dataset_uuid in [(1, VERSION_1), (2, VERSION_2), (3, VERSION_3)]
 }
+# The licence update changes the latest version, 3. In production it sends
+# the container DOI to DataCite first, then the version DOI.
+UPDATED_CONTAINER_DOI = "10.5074/updated"
+LATEST_VERSION_DOI = "10.5074/updated.v3"
+CC_BY = "https://creativecommons.org/licenses/by/4.0/"
+CC0 = "https://creativecommons.org/publicdomain/zero/1.0/"
+LICENSES = [{"url": CC_BY, "name": "CC BY 4.0"}, {"url": CC0, "name": "CC0 1.0"}]
 VERSION_RECORDS[VERSION_3].update(
     is_embargoed=True,
     embargo_until_date="2030-01-01",
     embargo_type="file",
     embargo_title="Under embargo",
     embargo_reason="<p>A patent</p>",
+    container_doi=UPDATED_CONTAINER_DOI,
 )
 # As dataset_versions returns them: newest first. The last one has no
 # number, no published record and no files.
@@ -190,6 +199,9 @@ class _FakeDB:
         search_results=SEARCH_RESULTS,
         embargo_ok=True,
         removal_fails_on=None,
+        license_write_ok=True,
+        license_undo_ok=True,
+        latest_fields=None,
     ):
         self.calls = []
         self.cache = _Cache(self.calls)
@@ -205,6 +217,19 @@ class _FakeDB:
         # The file the removal stops at, as admin_remove_files_from_version
         # does when the database refuses one.
         self.removal_fails_on = removal_fails_on
+        # The result of the first admin_update_license call (the new licence),
+        # and of the next one (the undo).
+        self.license_write_ok = license_write_ok
+        self.license_undo_ok = license_undo_ok
+        # Fields to change in the record of the latest version; None removes
+        # the field.
+        self.latest_fields = latest_fields or {}
+
+    def _version_record(self, dataset_uuid):
+        record = dict(VERSION_RECORDS[dataset_uuid])
+        if dataset_uuid == VERSION_3:
+            record.update(self.latest_fields)
+        return {key: value for key, value in record.items() if value is not None}
 
     def account_by_session_token(self, token):
         if token not in (ADMIN, QUOTA_REVIEWER, DEPOSITOR, STATS_ADMIN):
@@ -282,6 +307,8 @@ class _FakeDB:
 
     def container(self, container_uuid, item_type=None, use_cache=True):
         self.calls.append(("container", container_uuid, item_type, use_cache))
+        if container_uuid == UPDATED_CONTAINER:
+            return {"doi": UPDATED_CONTAINER_DOI, "latest_published_version_number": 3}
         return {"doi": CONTAINER_DOIS.get(container_uuid)}
 
     def datasets(self, **kwargs):
@@ -289,12 +316,44 @@ class _FakeDB:
         if "search_for" in kwargs:
             return [dict(record) for record in self.search_results]
         if "dataset_uuid" in kwargs:
-            # A version of the updated dataset, also by container when one is given.
-            record = VERSION_RECORDS.get(kwargs["dataset_uuid"])
+            # A version of the updated dataset, also by container when one is
+            # given. With is_latest, only version 3 is found.
+            dataset_uuid = kwargs["dataset_uuid"]
             container_uuid = kwargs.get("container_uuid", UPDATED_CONTAINER)
-            return [dict(record)] if record and container_uuid == UPDATED_CONTAINER else []
+            if dataset_uuid not in VERSION_RECORDS or container_uuid != UPDATED_CONTAINER:
+                return []
+            if kwargs.get("is_latest") and dataset_uuid != VERSION_3:
+                return []
+            return [self._version_record(dataset_uuid)]
+        if kwargs.get("container_uuid") == UPDATED_CONTAINER:
+            # The DataCite update reads a version by its number.
+            return [
+                self._version_record(dataset_uuid)
+                for dataset_uuid, record in VERSION_RECORDS.items()
+                if record["version"] == kwargs.get("version")
+            ]
         record = PUBLISHED.get(kwargs.get("container_uuid"))
         return [dict(record)] if record else []
+
+    def licenses(self):
+        self.calls.append(("licenses",))
+        return [dict(row) for row in LICENSES]
+
+    def admin_update_license(
+        self, container_uuid, dataset_uuid, new_license_url, admin_uuid, owner_account_uuid=None
+    ):
+        is_undo = any(call[0] == "admin_update_license" for call in self.calls)
+        self.calls.append(
+            (
+                "admin_update_license",
+                container_uuid,
+                dataset_uuid,
+                new_license_url,
+                admin_uuid,
+                owner_account_uuid,
+            )
+        )
+        return self.license_undo_ok if is_undo else self.license_write_ok
 
     def dataset_versions(self, **kwargs):
         self.calls.append(("dataset_versions", kwargs))
@@ -366,11 +425,15 @@ class _DataCite:
     def __init__(self):
         self.requests = []
         # DOI -> status code, or an exception to raise. 201 when not listed.
+        # A list gives one answer per request to that DOI, then 201.
         self.answers = {}
 
     def put(self, url, **kwargs):
         self.requests.append((url, kwargs))
         answer = self.answers.get(url.split("/dois/", 1)[1], 201)
+        if isinstance(answer, list):
+            attempt = sum(1 for sent_url, _ in self.requests if sent_url == url)
+            answer = answer[attempt - 1] if attempt <= len(answer) else 201
         if isinstance(answer, Exception):
             raise answer
         return SimpleNamespace(status_code=answer, text="DataCite's answer")
@@ -881,6 +944,7 @@ def test_repair_sends_the_metadata_and_saves_the_doi(compare, datacite_api, new_
 UPDATE = "/admin/update-published-dataset"
 SEARCH = f"{UPDATE}/search"
 EMBARGO_UPDATE = f"{UPDATE}/embargos/update"
+LICENSE_UPDATE = f"{UPDATE}/license/update"
 VERSIONS_LOOKUP = f"{UPDATE}/remove-files/versions"
 FILES_LOOKUP = f"{UPDATE}/remove-files/files"
 REMOVE_FILES = f"{UPDATE}/remove-files/execute"
@@ -890,6 +954,7 @@ UPDATE_ROUTES = {
     VERSIONS_LOOKUP: "POST",
     FILES_LOOKUP: "POST",
     EMBARGO_UPDATE: "PUT",
+    LICENSE_UPDATE: "PUT",
     REMOVE_FILES: "PUT",
 }
 # "text/html" alone gives 406 before the body is read. A client that accepts
@@ -998,6 +1063,134 @@ def test_a_failed_embargo_update_still_gives_204(compare):
         content_type=JSON,
     )
     assert response.status_code == 204
+
+
+# Change the licence of the latest version from CC BY to CC0.
+LICENSE_CHANGE = {
+    "container_uuid": UPDATED_CONTAINER,
+    "dataset_uuid": VERSION_3,
+    "new_license_url": CC0,
+}
+LICENSE_BODIES = {
+    "changed": LICENSE_CHANGE,
+    "with-owner": {**LICENSE_CHANGE, "owner_account_uuid": FROM["uuid"]},
+    "same-licence": {**LICENSE_CHANGE, "new_license_url": CC_BY},
+    # Allowed HTML is removed before the URL is checked.
+    "html-around-the-url": {**LICENSE_CHANGE, "new_license_url": f"<em>{CC0}</em>"},
+    "unknown-licence": {**LICENSE_CHANGE, "new_license_url": "https://example.org/licence"},
+    "disallowed-html": {**LICENSE_CHANGE, "new_license_url": f"<b>{CC0}</b>"},
+    "long-url": {**LICENSE_CHANGE, "new_license_url": f"{CC0}?{'x' * 1024}"},
+    "number-as-url": {**LICENSE_CHANGE, "new_license_url": 5},
+    "no-url": {key: value for key, value in LICENSE_CHANGE.items() if key != "new_license_url"},
+    "no-dataset": {key: value for key, value in LICENSE_CHANGE.items() if key != "dataset_uuid"},
+    "empty-body": {},
+    "invalid-container": {**LICENSE_CHANGE, "container_uuid": "x"},
+    "invalid-dataset": {**LICENSE_CHANGE, "dataset_uuid": "x"},
+    "invalid-owner": {**LICENSE_CHANGE, "owner_account_uuid": "x"},
+    "too-long-uuid": {**LICENSE_CHANGE, "container_uuid": f"{UPDATED_CONTAINER}0"},
+    "older-version": {**LICENSE_CHANGE, "dataset_uuid": VERSION_2},
+    "unknown-dataset": {**LICENSE_CHANGE, "dataset_uuid": UNKNOWN_UUID},
+    "other-container": {**LICENSE_CHANGE, "container_uuid": DATASET_CONTAINER},
+    "list": [],
+    "null": None,
+}
+
+
+@pytest.mark.parametrize("body", LICENSE_BODIES.values(), ids=LICENSE_BODIES.keys())
+@pytest.mark.parametrize("accept", UPDATE_ACCEPTS)
+def test_license_update(compare, body, accept):
+    """Outside production only the database is changed."""
+    compare("PUT", LICENSE_UPDATE, _json(body), token=ADMIN, accept=accept, content_type=JSON)
+
+
+@pytest.mark.parametrize("accept", UPDATE_ACCEPTS)
+def test_a_failed_license_update_gives_500(compare, accept):
+    compare(
+        "PUT",
+        LICENSE_UPDATE,
+        _json(LICENSE_CHANGE),
+        db_options={"license_write_ok": False},
+        token=ADMIN,
+        accept=accept,
+        content_type=JSON,
+    )
+
+
+@pytest.fixture
+def in_production(monkeypatch):
+    """The licence update only sends the DOI records to DataCite in production."""
+    monkeypatch.setattr(config, "in_production", True)
+    monkeypatch.setattr(config, "in_preproduction", False)
+
+
+# DataCite's answers per DOI (see _DataCite) and the fake database's options.
+LICENSE_DATACITE_CASES = {
+    "both-accepted": ({}, {}),
+    "already-active": ({UPDATED_CONTAINER_DOI: 200}, {}),
+    "container-refused": ({UPDATED_CONTAINER_DOI: [422]}, {}),
+    "version-refused": ({LATEST_VERSION_DOI: [422]}, {}),
+    "version-unreachable": ({LATEST_VERSION_DOI: [requests.ConnectionError("down")]}, {}),
+    # The container record is accepted, then refused when it is sent again.
+    "resend-refused": ({UPDATED_CONTAINER_DOI: [201, 422], LATEST_VERSION_DOI: [422]}, {}),
+    "undo-fails": ({UPDATED_CONTAINER_DOI: [422]}, {"license_undo_ok": False}),
+    "write-fails": ({}, {"license_write_ok": False}),
+    "no-container-doi": ({}, {"latest_fields": {"container_doi": None}}),
+    "no-container-doi-refused": (
+        {LATEST_VERSION_DOI: [422]},
+        {"latest_fields": {"container_doi": None}},
+    ),
+    # The undo writes None, which clears the licence again.
+    "no-previous-licence": (
+        {LATEST_VERSION_DOI: [422]},
+        {"latest_fields": {"license_url": None}},
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "answers, db_options", LICENSE_DATACITE_CASES.values(), ids=LICENSE_DATACITE_CASES.keys()
+)
+@pytest.mark.parametrize("accept", UPDATE_ACCEPTS)
+def test_license_update_in_production(
+    compare, datacite_api, in_production, answers, db_options, accept
+):
+    """Both DOI records are sent; if DataCite refuses one, the change is
+    undone in the database and in the records DataCite already accepted."""
+    datacite_api.answers.update(answers)
+    compare(
+        "PUT",
+        LICENSE_UPDATE,
+        _json(LICENSE_BODIES["with-owner"]),
+        db_options=db_options,
+        token=ADMIN,
+        accept=accept,
+        content_type=JSON,
+    )
+
+
+def test_license_update_in_preproduction(compare, datacite_api, in_production, monkeypatch):
+    monkeypatch.setattr(config, "in_preproduction", True)
+    compare("PUT", LICENSE_UPDATE, _json(LICENSE_CHANGE), token=ADMIN, content_type=JSON)
+    assert datacite_api.requests == []
+
+
+def test_a_refused_version_record_is_undone(compare, datacite_api, in_production, new_db, caplog):
+    """A check that the comparison above really compares the requests to
+    DataCite, the licence writes and the audit line."""
+    datacite_api.answers[LATEST_VERSION_DOI] = [422]
+    response = compare("PUT", LICENSE_UPDATE, _json(LICENSE_CHANGE), token=ADMIN, content_type=JSON)
+    assert response.status_code == 502
+    assert [url for url, _ in datacite_api.requests] == [
+        f"https://datacite.example.org/dois/{UPDATED_CONTAINER_DOI}",
+        f"https://datacite.example.org/dois/{LATEST_VERSION_DOI}",
+        f"https://datacite.example.org/dois/{UPDATED_CONTAINER_DOI}",
+    ]
+    writes = [call[3] for call in new_db.calls if call[0] == "admin_update_license"]
+    assert writes == [CC0, CC_BY]
+    assert (
+        f"Undid the licence change for {VERSION_3} because DOI record "
+        "version 3 could not be updated."
+    ) in caplog.messages
 
 
 LOOKUP_BODIES = {

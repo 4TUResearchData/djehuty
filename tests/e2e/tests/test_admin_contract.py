@@ -11,7 +11,7 @@ Not covered here:
     - retract/execute: it changes with #480.
     - Anything that calls DataCite, which only happens in production: the
       success path of repair-doi-registrations, and the DataCite part of
-      license/update (see tests/unit/test_admin_license_datacite.py).
+      license/update (see tests/unit/test_views_admin_side_effects.py).
 """
 
 import json
@@ -749,6 +749,23 @@ class TestAdminLicenseUpdate:
             "new_license_url": CC_BY,
         }
         _assert_400(
+            admin_page.request.put(LICENSE_UPDATE, data={**valid, "new_license_url": 5}),
+            "Expected a string for 'new_license_url'.",
+            "WrongValueType",
+        )
+        _assert_400(
+            admin_page.request.put(
+                LICENSE_UPDATE, data={**valid, "new_license_url": f"{CC_BY}?{'x' * 1024}"}
+            ),
+            "The value for 'new_license_url' is longer than 1024.",
+            "ValueTooLong",
+        )
+        _assert_400(
+            admin_page.request.put(LICENSE_UPDATE, data={**valid, "dataset_uuid": "x"}),
+            "Invalid dataset_uuid.",
+            "InvalidUuid",
+        )
+        _assert_400(
             admin_page.request.put(LICENSE_UPDATE, data={**valid, "container_uuid": "x"}),
             "Invalid container_uuid.",
             "InvalidUuid",
@@ -768,17 +785,19 @@ class TestAdminLicenseUpdate:
         )
 
     def test_unknown_dataset_gives_404(self, admin_page: Page):
-        """Valid input, but no latest published version with these UUIDs."""
-        response = admin_page.request.put(
-            LICENSE_UPDATE,
-            data={
-                "container_uuid": _random_uuid(),
-                "dataset_uuid": _random_uuid(),
-                "new_license_url": CC_BY,
-            },
-        )
-        assert response.status == 404
-        assert response.json() == {"message": "This resource does not exist."}
+        """Valid input, but no latest published version with these UUIDs: an
+        unknown dataset, or the seed dataset sent with another container."""
+        for dataset_uuid in [_random_uuid(), SEARCH_SEED_DATASET]:
+            response = admin_page.request.put(
+                LICENSE_UPDATE,
+                data={
+                    "container_uuid": _random_uuid(),
+                    "dataset_uuid": dataset_uuid,
+                    "new_license_url": CC_BY,
+                },
+            )
+            assert response.status == 404, dataset_uuid
+            assert response.json() == {"message": "This resource does not exist."}, dataset_uuid
 
     def test_changes_the_licence(self, admin_page: Page):
         """Outside production only the database changes: 204, and the admin
