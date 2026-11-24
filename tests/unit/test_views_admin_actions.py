@@ -1,11 +1,12 @@
 """The admin actions on the new stack answer and act like legacy.
 
 Covers the quota approve and deny links, the account merge, impersonation,
-/admin/sparql and the maintenance buttons. Each request goes to the legacy
-WSGI app (djehuty.web.wsgi.WebServer) and to the new app, each with its own
-fake database, and the two are compared: the answer, the database calls, the
-e-mails sent, the requests to DataCite and the log lines. Delete this file
-when legacy is removed.
+/admin/sparql, the maintenance buttons, and the search, embargo and
+remove-files routes of /admin/update-published-dataset. Each request goes to
+the legacy WSGI app (djehuty.web.wsgi.WebServer) and to the new app, each with
+its own fake database, and the two are compared: the answer, the database
+calls, the e-mails sent, the requests to DataCite and the log lines. Delete
+this file when legacy is removed.
 """
 
 import json
@@ -97,6 +98,68 @@ UNKNOWN_ITEM = {
     "version": 1,
 }
 
+# The update-published-dataset routes: a dataset with three published
+# versions. File A is in every version, B only in version 1 and C only in
+# version 2. C has no name, so a message about it gives its UUID instead.
+UPDATED_CONTAINER = "77777777-7777-4777-8777-777777777777"
+VERSION_1 = "88888888-8888-4888-8888-888888888881"
+VERSION_2 = "88888888-8888-4888-8888-888888888882"
+VERSION_3 = "88888888-8888-4888-8888-888888888883"
+FILE_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+FILE_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+FILE_C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+VERSION_RECORDS = {
+    dataset_uuid: {
+        "uuid": dataset_uuid,
+        "container_uuid": UPDATED_CONTAINER,
+        "account_uuid": "owner-uuid",
+        "title": "Café data",
+        "doi": f"10.5074/updated.v{number}",
+        "version": number,
+        "published_date": f"202{number}-01-01T10:00:00",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "license_name": "CC BY 4.0",
+    }
+    for number, dataset_uuid in [(1, VERSION_1), (2, VERSION_2), (3, VERSION_3)]
+}
+VERSION_RECORDS[VERSION_3].update(
+    is_embargoed=True,
+    embargo_until_date="2030-01-01",
+    embargo_type="file",
+    embargo_title="Under embargo",
+    embargo_reason="<p>A patent</p>",
+)
+# As dataset_versions returns them: newest first. The last one has no
+# number, no published record and no files.
+VERSIONS = [
+    {"uuid": VERSION_3, "version": 3, "posted_date": "2023-01-01T10:00:00"},
+    {"uuid": VERSION_2, "version": 2, "posted_date": "2022-01-01T10:00:00"},
+    {"uuid": VERSION_1, "version": 1, "posted_date": "2021-01-01T10:00:00"},
+    {"uuid": UNKNOWN_UUID},
+]
+FILES = {
+    file_uuid: {
+        "uuid": file_uuid,
+        "name": name,
+        "size": size,
+        "is_link_only": is_link_only,
+        "computed_md5": md5,
+    }
+    for file_uuid, name, size, is_link_only, md5 in [
+        (FILE_A, "a.csv", 10, False, "1"),
+        (FILE_B, "b.csv", 20, True, None),
+        (FILE_C, "", 30, False, "3"),
+    ]
+}
+VERSION_FILES = {VERSION_1: [FILE_A, FILE_B], VERSION_2: [FILE_A, FILE_C], VERSION_3: [FILE_A]}
+# What the search finds: the dataset above, one whose versions cannot be
+# looked up, and one without a container.
+SEARCH_RESULTS = [
+    VERSION_RECORDS[VERSION_3],
+    {"uuid": "lost-uuid", "container_uuid": UNKNOWN_UUID, "title": "Lost versions"},
+    {"uuid": "orphan-uuid", "title": "No container"},
+]
+
 
 class _Cache:
     def __init__(self, calls):
@@ -124,6 +187,9 @@ class _FakeDB:
         doi_saved_ok=True,
         sessions_ok=True,
         statistics_ok=True,
+        search_results=SEARCH_RESULTS,
+        embargo_ok=True,
+        removal_fails_on=None,
     ):
         self.calls = []
         self.cache = _Cache(self.calls)
@@ -134,6 +200,11 @@ class _FakeDB:
         self.doi_saved_ok = doi_saved_ok
         self.sessions_ok = sessions_ok
         self.statistics_ok = statistics_ok
+        self.search_results = search_results
+        self.embargo_ok = embargo_ok
+        # The file the removal stops at, as admin_remove_files_from_version
+        # does when the database refuses one.
+        self.removal_fails_on = removal_fails_on
 
     def account_by_session_token(self, token):
         if token not in (ADMIN, QUOTA_REVIEWER, DEPOSITOR, STATS_ADMIN):
@@ -215,8 +286,51 @@ class _FakeDB:
 
     def datasets(self, **kwargs):
         self.calls.append(("datasets", kwargs))
+        if "search_for" in kwargs:
+            return [dict(record) for record in self.search_results]
+        if "dataset_uuid" in kwargs:
+            # A version of the updated dataset, also by container when one is given.
+            record = VERSION_RECORDS.get(kwargs["dataset_uuid"])
+            container_uuid = kwargs.get("container_uuid", UPDATED_CONTAINER)
+            return [dict(record)] if record and container_uuid == UPDATED_CONTAINER else []
         record = PUBLISHED.get(kwargs.get("container_uuid"))
         return [dict(record)] if record else []
+
+    def dataset_versions(self, **kwargs):
+        self.calls.append(("dataset_versions", kwargs))
+        if kwargs.get("container_uri") == f"container:{UPDATED_CONTAINER}":
+            return [dict(version) for version in VERSIONS]
+        if kwargs.get("container_uri") == f"container:{UNKNOWN_UUID}":
+            return None
+        return []
+
+    def dataset_files(self, **kwargs):
+        self.calls.append(("dataset_files", kwargs))
+        dataset_uuid = kwargs["dataset_uri"].split(":", 1)[1]
+        if dataset_uuid not in VERSION_FILES:
+            return None
+        return [dict(FILES[file_uuid]) for file_uuid in VERSION_FILES[dataset_uuid]]
+
+    def admin_update_embargo(self, dataset_uuid, new_embargo_until_date):
+        self.calls.append(("admin_update_embargo", dataset_uuid, new_embargo_until_date))
+        return self.embargo_ok
+
+    def admin_remove_files_from_version(
+        self, container_uuid, dataset_uuid, file_uuids, admin_account_uuid, owner_account_uuid=None
+    ):
+        self.calls.append(
+            (
+                "admin_remove_files_from_version",
+                container_uuid,
+                dataset_uuid,
+                file_uuids,
+                admin_account_uuid,
+                owner_account_uuid,
+            )
+        )
+        if self.removal_fails_on in file_uuids:
+            return file_uuids.index(self.removal_fails_on), self.removal_fails_on
+        return len(file_uuids), None
 
     def collections(self, **kwargs):
         self.calls.append(("collections", kwargs))
@@ -758,3 +872,242 @@ def test_repair_sends_the_metadata_and_saves_the_doi(compare, datacite_api, new_
         ("dataset-uuid", "dataset", f"10.5074/{DATASET_CONTAINER}.v2"),
         ("collection-uuid", "collection", COLLECTION_DOI),
     ]
+
+
+# ---------------------------------------------------------------------------
+# Update published dataset: the search, embargos and removing files
+# ---------------------------------------------------------------------------
+
+UPDATE = "/admin/update-published-dataset"
+SEARCH = f"{UPDATE}/search"
+EMBARGO_UPDATE = f"{UPDATE}/embargos/update"
+VERSIONS_LOOKUP = f"{UPDATE}/remove-files/versions"
+FILES_LOOKUP = f"{UPDATE}/remove-files/files"
+REMOVE_FILES = f"{UPDATE}/remove-files/execute"
+# Each route with the method it answers: the lookups POST, the changes PUT.
+UPDATE_ROUTES = {
+    SEARCH: "POST",
+    VERSIONS_LOOKUP: "POST",
+    FILES_LOOKUP: "POST",
+    EMBARGO_UPDATE: "PUT",
+    REMOVE_FILES: "PUT",
+}
+# "text/html" alone gives 406 before the body is read. A client that accepts
+# both gets the HTML page for a 400.
+UPDATE_ACCEPTS = [None, "application/json", "text/html, application/json"]
+
+
+@pytest.mark.parametrize("path", UPDATE_ROUTES)
+@pytest.mark.parametrize("method", OTHER_METHODS + ["POST"])
+@pytest.mark.parametrize("token", [None, DEPOSITOR, ADMIN])
+@pytest.mark.parametrize("accept", ACCEPTS)
+def test_update_published_dataset_checks(compare, path, method, token, accept):
+    """The lookups check the method, then Accept, then the privilege. The
+    changes check the privilege, then the method, then Accept."""
+    compare(method, path, _json({}), token=token, accept=accept, content_type=JSON)
+
+
+@pytest.mark.parametrize("path, method", UPDATE_ROUTES.items())
+@pytest.mark.parametrize(
+    "body, content_type",
+    [
+        (b"{", JSON),
+        (b"", JSON),
+        (_json({}), "text/plain"),
+        (b"", None),
+        (_json({}), "application/vnd.api+json"),
+    ],
+    ids=["malformed", "empty", "text-plain", "no-content-type", "api-json"],
+)
+@pytest.mark.parametrize("accept", UPDATE_ACCEPTS)
+def test_update_published_dataset_reads_the_body_like_werkzeug(
+    compare, path, method, body, content_type, accept
+):
+    """Malformed JSON gives 400 with Werkzeug's message and a log line; no
+    JSON Content-Type gives Werkzeug's 415 page."""
+    compare(method, path, body, token=ADMIN, accept=accept, content_type=content_type)
+
+
+SEARCH_BODIES = {
+    "words": {"search_for": "Café data"},
+    "phrases": {"search_for": '"exact phrase" (in brackets) "unclosed'},
+    "allowed-html": {"search_for": "<strong>bold</strong> title"},
+    "disallowed-html": {"search_for": "<b>bold</b>"},
+    "empty": {"search_for": ""},
+    "spaces": {"search_for": "   "},
+    "missing": {},
+    "number": {"search_for": 5},
+    "too-long": {"search_for": "x" * 1025},
+    "list": [],
+    "null": None,
+}
+
+
+@pytest.mark.parametrize("body", SEARCH_BODIES.values(), ids=SEARCH_BODIES.keys())
+@pytest.mark.parametrize("accept", UPDATE_ACCEPTS)
+def test_search(compare, body, accept):
+    compare("POST", SEARCH, _json(body), token=ADMIN, accept=accept, content_type=JSON)
+
+
+def test_a_search_that_finds_nothing(compare):
+    compare(
+        "POST",
+        SEARCH,
+        _json({"search_for": "x"}),
+        db_options={"search_results": []},
+        token=ADMIN,
+        content_type=JSON,
+    )
+
+
+EMBARGO_BODIES = {
+    "updated": {"dataset_uuid": VERSION_3, "embargo_until_date": "2030-01-01"},
+    # Neither the dataset nor the date is checked.
+    "unknown-dataset": {"dataset_uuid": UNKNOWN_UUID, "embargo_until_date": "2030-01-01"},
+    "not-a-date": {"dataset_uuid": VERSION_3, "embargo_until_date": "soon"},
+    # Allowed HTML is removed before the date is saved, but counts towards
+    # the 10 characters.
+    "html-in-date": {"dataset_uuid": VERSION_3, "embargo_until_date": "<em>1</em>"},
+    "html-makes-the-date-too-long": {
+        "dataset_uuid": VERSION_3,
+        "embargo_until_date": "<em>2030</em>",
+    },
+    "no-date": {"dataset_uuid": VERSION_3},
+    "no-dataset": {"embargo_until_date": "2030-01-01"},
+    "invalid-uuid": {"dataset_uuid": "not-a-uuid", "embargo_until_date": "2030-01-01"},
+    "long-date": {"dataset_uuid": VERSION_3, "embargo_until_date": "2030-01-01T00:00"},
+    "number-as-date": {"dataset_uuid": VERSION_3, "embargo_until_date": 2030},
+    "list": [],
+    "null": None,
+}
+
+
+@pytest.mark.parametrize("body", EMBARGO_BODIES.values(), ids=EMBARGO_BODIES.keys())
+@pytest.mark.parametrize("accept", UPDATE_ACCEPTS)
+def test_embargo_update(compare, body, accept):
+    compare("PUT", EMBARGO_UPDATE, _json(body), token=ADMIN, accept=accept, content_type=JSON)
+
+
+def test_a_failed_embargo_update_still_gives_204(compare):
+    response = compare(
+        "PUT",
+        EMBARGO_UPDATE,
+        _json(EMBARGO_BODIES["updated"]),
+        db_options={"embargo_ok": False},
+        token=ADMIN,
+        content_type=JSON,
+    )
+    assert response.status_code == 204
+
+
+LOOKUP_BODIES = {
+    "version-2": {"container_uuid": UPDATED_CONTAINER, "dataset_uuid": VERSION_2},
+    "version-1": {"container_uuid": UPDATED_CONTAINER, "dataset_uuid": VERSION_1},
+    "version-without-files": {"container_uuid": UPDATED_CONTAINER, "dataset_uuid": UNKNOWN_UUID},
+    "no-versions": {"container_uuid": DATASET_CONTAINER, "dataset_uuid": VERSION_2},
+    "versions-unknown": {"container_uuid": UNKNOWN_UUID, "dataset_uuid": VERSION_2},
+    "no-container": {"dataset_uuid": VERSION_2},
+    "no-dataset": {"container_uuid": UPDATED_CONTAINER},
+    "invalid-container": {"container_uuid": "x", "dataset_uuid": VERSION_2},
+    "invalid-dataset": {"container_uuid": UPDATED_CONTAINER, "dataset_uuid": "x"},
+    "number": {"container_uuid": 5, "dataset_uuid": VERSION_2},
+    "too-long": {"container_uuid": f"{UPDATED_CONTAINER}0", "dataset_uuid": VERSION_2},
+    "list": [],
+    "null": None,
+}
+
+
+@pytest.mark.parametrize("path", [VERSIONS_LOOKUP, FILES_LOOKUP])
+@pytest.mark.parametrize("body", LOOKUP_BODIES.values(), ids=LOOKUP_BODIES.keys())
+@pytest.mark.parametrize("accept", UPDATE_ACCEPTS)
+def test_remove_files_lookups(compare, path, body, accept):
+    """The versions lookup only reads container_uuid."""
+    compare("POST", path, _json(body), token=ADMIN, accept=accept, content_type=JSON)
+
+
+# Remove file A from version 2.
+REMOVAL = {
+    "container_uuid": UPDATED_CONTAINER,
+    "dataset_uuid": VERSION_2,
+    "confirm_doi": "10.5074/updated.v2",
+    "expected_doi": "10.5074/updated.v2",
+    "file_uuids": [FILE_A],
+}
+REMOVAL_BODIES = {
+    "removed": REMOVAL,
+    "with-owner": {**REMOVAL, "owner_account_uuid": FROM["uuid"]},
+    "two-files": {**REMOVAL, "file_uuids": [FILE_A, FILE_C]},
+    "spaces-around-the-doi": {
+        **REMOVAL,
+        "confirm_doi": " 10.5074/updated.v2 ",
+        "expected_doi": "10.5074/updated.v2 ",
+    },
+    # file_uuids is read before the other fields are checked.
+    "empty-body": {},
+    "no-file-list": {key: value for key, value in REMOVAL.items() if key != "file_uuids"},
+    "file-list-not-a-list": {**REMOVAL, "file_uuids": FILE_A},
+    "no-confirm-doi": {key: value for key, value in REMOVAL.items() if key != "confirm_doi"},
+    "invalid-container": {**REMOVAL, "container_uuid": "x"},
+    "invalid-dataset": {**REMOVAL, "dataset_uuid": "x"},
+    "invalid-owner": {**REMOVAL, "owner_account_uuid": "x"},
+    "no-files": {**REMOVAL, "file_uuids": []},
+    "invalid-file": {**REMOVAL, "file_uuids": [FILE_A, "x"]},
+    "number-as-file": {**REMOVAL, "file_uuids": [5]},
+    "doi-not-confirmed": {**REMOVAL, "confirm_doi": "10.5074/updated.v1"},
+    "long-doi": {**REMOVAL, "confirm_doi": "x" * 256},
+    "unknown-dataset": {**REMOVAL, "dataset_uuid": UNKNOWN_UUID},
+    "other-container": {**REMOVAL, "container_uuid": DATASET_CONTAINER},
+    # Confirmed, but it is no longer the DOI of the version.
+    "doi-changed": {**REMOVAL, "confirm_doi": "10.5074/old", "expected_doi": "10.5074/old"},
+    "file-of-another-version": {**REMOVAL, "file_uuids": [FILE_B]},
+    "list": [],
+    "null": None,
+}
+
+
+@pytest.mark.parametrize("body", REMOVAL_BODIES.values(), ids=REMOVAL_BODIES.keys())
+@pytest.mark.parametrize("accept", UPDATE_ACCEPTS)
+def test_remove_files_execute(compare, body, accept):
+    compare("PUT", REMOVE_FILES, _json(body), token=ADMIN, accept=accept, content_type=JSON)
+
+
+@pytest.mark.parametrize("fails_on", [FILE_A, FILE_C], ids=["named-file", "file-without-a-name"])
+@pytest.mark.parametrize("accept", UPDATE_ACCEPTS)
+def test_a_partial_removal_gives_500(compare, fails_on, accept):
+    """The answer and the audit line name the file the removal stopped at,
+    or give its UUID when it has no name."""
+    compare(
+        "PUT",
+        REMOVE_FILES,
+        _json(REMOVAL_BODIES["two-files"]),
+        db_options={"removal_fails_on": fails_on},
+        token=ADMIN,
+        accept=accept,
+        content_type=JSON,
+    )
+
+
+def test_a_partial_removal_is_logged(compare, new_db, caplog):
+    """A check that the comparison above really compares the calls and the
+    audit line."""
+    response = compare(
+        "PUT",
+        REMOVE_FILES,
+        _json(REMOVAL_BODIES["two-files"]),
+        db_options={"removal_fails_on": FILE_C},
+        token=ADMIN,
+        content_type=JSON,
+    )
+    assert response.status_code == 500
+    assert new_db.calls[-1] == (
+        "admin_remove_files_from_version",
+        UPDATED_CONTAINER,
+        VERSION_2,
+        [FILE_A, FILE_C],
+        "admin-token-uuid",
+        None,
+    )
+    assert (
+        f"Removed 1 of 2 file(s), then failed on {FILE_C}. The removed files are "
+        "detached; the rest were left in place."
+    ) in caplog.messages

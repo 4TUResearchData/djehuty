@@ -84,7 +84,8 @@ e-mail.
 
 - Changes the embargo end date: `admin_update_embargo(dataset_uuid, date)`.
 - Always answers `204`, even if the database call fails (legacy ignores the
-  result).
+  result). It does not check that the dataset exists, nor that the date is a
+  date (only that it has at most 10 characters).
 
 `/admin/update-published-dataset/license/update`
 
@@ -104,7 +105,9 @@ e-mail.
 `/admin/update-published-dataset/remove-files/execute`
 
 - Removes the selected files from one published version:
-  `admin_remove_files_from_version(...)`.
+  `admin_remove_files_from_version(container_uuid, dataset_uuid, file_uuids,
+  admin_uuid, owner_account_uuid=...)`. The database uses the owner's UUID,
+  if the request sends one, to clear that account's cache.
 - If it stops halfway, it writes an audit log entry and answers `500` with
   the JSON error code `PartialRemoval`.
 
@@ -180,6 +183,10 @@ keeps these lines:
   and, after a successful undo, the audit line
   `Undid the licence change for <dataset uuid> because DOI record <record> could not be updated.`
   (`<record>` is the container DOI, or `version <n>`.)
+- `remove-files/execute` writes the audit line
+  `Removed <n> of <total> file(s), then failed on <file>. The removed files are detached; the rest were left in place.`
+  when it stops halfway (`<file>` is the file's name, or its UUID when it has
+  no name). The answer has the same message.
 - Every legacy `500` writes an audit line: the message passed to
   `error_500` (for example `Failed to merge accounts.`), or
   `An unexpected error has occurred (HTTP 500).` The new stack's `error_500`
@@ -187,6 +194,10 @@ keeps these lines:
 - The maintenance buttons and the quota e-mail log what happened, for
   example `Invalidating caches.` or
   `Unable to send e-mail for quota request <uuid>.`
+
+The log also shows which logger wrote each line: `djehuty.web.wsgi` in
+legacy, and `djehuty.views.admin` in the port (`djehuty.views.rendering` for
+the `error_500` lines).
 
 ## Legacy behaviour that is easy to get wrong
 
@@ -213,6 +224,13 @@ checks gets the error of the first one.
   the other routes answer with Werkzeug's error description.
 - A body without a JSON `Content-Type` gives Werkzeug's `415` error page, in
   every JSON route. FastAPI does not do this by itself.
+- The update-published-dataset routes read the fields with
+  `djehuty.web.validator`, before any other check of the body. A field of the
+  wrong type gives `400` with the code `WrongValueType`, a value that is too
+  long `ValueTooLong`, and HTML that is not allowed `DisallowedPattern`.
+  Allowed HTML is removed from the fields, except from `search_for`. In
+  `remove-files/execute`, a missing `file_uuids` is therefore reported before
+  the other missing fields.
 
 **Some `400` responses use the number `400` as the error code** instead of a
 name: the merge routes and the report exports.

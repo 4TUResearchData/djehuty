@@ -1,10 +1,15 @@
 """Tests for what the admin routes do that the e2e tests cannot see.
 
-The e2e tests cannot see e-mails, requests to DataCite, the cache or the log
-lines, cannot make a database call fail, and their admin account may not
-recalculate statistics. These tests cover those cases on the new stack only,
-with a fake database. The log lines matter: for admin actions, the log is the
-only record of who did what.
+The e2e tests cannot see e-mails, requests to DataCite, the cache, the log
+lines or what is sent to the database, and cannot make a database call fail.
+Their admin account may not recalculate statistics, and their seed datasets
+have a single version and no embargo. These tests cover those cases on the
+new stack only, with a fake database. The log lines matter: for admin
+actions, the log is the only record of who did what.
+
+The expected values come from legacy: they are the AS-IS contract, so only
+change them when the contract changes. The one exception is the logger name:
+the lines name djehuty.views.admin, not legacy's djehuty.web.wsgi.
 """
 
 import logging
@@ -37,6 +42,38 @@ ITEMS = [
     {"container_uuid": "c2", "uuid": "k1", "item_type": "collection", "version": 1},
 ]
 
+UPDATE = "/admin/update-published-dataset"
+CONTAINER_UUID = "77777777-7777-4777-8777-777777777777"
+OWNER_UUID = "55555555-5555-4555-8555-555555555555"
+# A dataset with three published versions, under embargo: the database only
+# gives their files with private_view. File A is in every version, B only in
+# version 1 and C only in version 2. C has no name.
+VERSION_1 = "88888888-8888-4888-8888-888888888881"
+VERSION_2 = "88888888-8888-4888-8888-888888888882"
+VERSION_3 = "88888888-8888-4888-8888-888888888883"
+VERSIONS = [  # newest first, as dataset_versions returns them
+    {"uuid": VERSION_3, "version": 3},
+    {"uuid": VERSION_2, "version": 2},
+    {"uuid": VERSION_1, "version": 1},
+]
+VERSION_RECORDS = [
+    {"uuid": VERSION_3, "doi": "10.5074/d.v3"},
+    {"uuid": VERSION_2, "doi": "10.5074/d.v2"},
+    {"uuid": VERSION_1, "doi": "10.5074/d.v1"},
+]
+FILE_A = {"uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "name": "a.csv"}
+FILE_B = {"uuid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "name": "b.csv"}
+FILE_C = {"uuid": "cccccccc-cccc-4ccc-8ccc-cccccccccccc", "name": ""}
+VERSION_FILES = {VERSION_1: [FILE_A, FILE_B], VERSION_2: [FILE_A, FILE_C], VERSION_3: [FILE_A]}
+# Remove file A from version 2.
+REMOVAL = {
+    "container_uuid": CONTAINER_UUID,
+    "dataset_uuid": VERSION_2,
+    "confirm_doi": "10.5074/d.v2",
+    "expected_doi": "10.5074/d.v2",
+    "file_uuids": [FILE_A["uuid"]],
+}
+
 
 class _Cache:
     def __init__(self, calls):
@@ -55,7 +92,7 @@ class _FakeDB:
 
     def __init__(
         self,
-        report_rows=(),
+        dataset_rows=(),
         update_ok=True,
         quota_record=QUOTA_RECORD,
         containers=(),
@@ -64,8 +101,12 @@ class _FakeDB:
         doi_saved_ok=True,
         sessions_ok=True,
         statistics_ok=True,
+        versions=(),
+        files=None,
+        embargo_ok=True,
+        removal_fails_on=None,
     ):
-        self.report_rows = report_rows
+        self.dataset_rows = dataset_rows
         self.update_ok = update_ok
         self.quota_record = quota_record
         self.containers = containers
@@ -74,8 +115,16 @@ class _FakeDB:
         self.doi_saved_ok = doi_saved_ok
         self.sessions_ok = sessions_ok
         self.statistics_ok = statistics_ok
+        self.versions = versions
+        self.files = files or {}
+        self.embargo_ok = embargo_ok
+        # The file the removal stops at, as admin_remove_files_from_version
+        # does when the database refuses one.
+        self.removal_fails_on = removal_fails_on
         self.calls = []
         self.cache = _Cache(self.calls)
+        # The arguments of each datasets() call: the search sends its query there.
+        self.dataset_queries = []
 
     def account_by_session_token(self, token):
         # The merge log line names the administrator.
@@ -94,7 +143,41 @@ class _FakeDB:
         return True
 
     def datasets(self, **kwargs):
-        return [dict(row) for row in self.report_rows]
+        self.dataset_queries.append(kwargs)
+        rows = [dict(row) for row in self.dataset_rows]
+        if "dataset_uuid" in kwargs:
+            rows = [row for row in rows if row["uuid"] == kwargs["dataset_uuid"]]
+        return rows
+
+    def dataset_versions(self, **kwargs):
+        return [dict(version) for version in self.versions]
+
+    def dataset_files(self, **kwargs):
+        if not kwargs.get("private_view"):
+            return []  # the versions are under embargo
+        dataset_uuid = kwargs["dataset_uri"].split(":", 1)[1]
+        return [dict(file) for file in self.files.get(dataset_uuid, [])]
+
+    def admin_update_embargo(self, dataset_uuid, new_embargo_until_date):
+        self.calls.append(("admin_update_embargo", dataset_uuid, new_embargo_until_date))
+        return self.embargo_ok
+
+    def admin_remove_files_from_version(
+        self, container_uuid, dataset_uuid, file_uuids, admin_account_uuid, owner_account_uuid=None
+    ):
+        self.calls.append(
+            (
+                "admin_remove_files_from_version",
+                container_uuid,
+                dataset_uuid,
+                file_uuids,
+                admin_account_uuid,
+                owner_account_uuid,
+            )
+        )
+        if self.removal_fails_on in file_uuids:
+            return file_uuids.index(self.removal_fails_on), self.removal_fails_on
+        return len(file_uuids), None
 
     def update_quota_request(self, quota_request_uuid, status=None):
         self.calls.append(("update_quota_request", quota_request_uuid, status))
@@ -187,6 +270,11 @@ def _post_json(db, path, body):
     return client.post(path, json=body, headers={"Cookie": f"djehuty_session={ADMIN}"})
 
 
+def _put_json(db, path, body):
+    client = TestClient(create_app(db), follow_redirects=False)
+    return client.put(path, json=body, headers={"Cookie": f"djehuty_session={ADMIN}"})
+
+
 def _log_lines(caplog):
     """The lines the admin routes write, as (level, message). Lines from the
     services they call, such as the e-mail service, are left out."""
@@ -203,7 +291,7 @@ def _log_lines(caplog):
 
 
 def test_an_unknown_report_format_is_logged(caplog):
-    db = _FakeDB(report_rows=[{"uuid": "d1"}])
+    db = _FakeDB(dataset_rows=[{"uuid": "d1"}])
     response = _get(db, "/admin/reports/restricted_datasets?export=1&format=xml")
     assert response.status_code == 400
     assert _log_lines(caplog) == [("ERROR", "Unknown report format 'xml'.")]
@@ -421,3 +509,147 @@ def test_clear_sessions(caplog):
     assert _get(db, "/admin/maintenance/clear-sessions").status_code == 302
     assert db.calls == [("delete_all_sessions",)]
     assert _log_lines(caplog) == [("INFO", "Invalidating sessions.")]
+
+
+# ---------------------------------------------------------------------------
+# Update published dataset: the search, embargos and removing files
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "body, search_query, raw_text",
+    [
+        (
+            {"search_for": '"exact phrase" title'},
+            {"operator": "AND", "search_for": ["exact phrase", "title"], "scope": ["title"]},
+            '"exact phrase" title',
+        ),
+        (
+            {"search_for": "<strong>bold</strong> title"},
+            {
+                "operator": "AND",
+                "search_for": ["<strong>bold</strong>", "title"],
+                "scope": ["title"],
+            },
+            "bold title",
+        ),
+        ({}, None, None),
+    ],
+    ids=["phrase", "html", "no-search"],
+)
+def test_the_search_query(body, search_query, raw_text):
+    """Each word is a search term, and so is a quoted phrase. Only titles are
+    searched, in the latest published versions, at most 50 results. The raw
+    text has no HTML."""
+    db = _FakeDB()
+    assert _post_json(db, f"{UPDATE}/search", body).status_code == 200
+    assert db.dataset_queries == [
+        {
+            "search_for": search_query,
+            "search_for_raw": raw_text,
+            "is_latest": True,
+            "is_published": True,
+            "limit": 50,
+        }
+    ]
+
+
+def test_the_remove_files_lookups_with_several_versions():
+    """Only the newest version is the latest. A file that is also in other
+    versions lists them in order: removing it here leaves it there."""
+    db = _FakeDB(dataset_rows=VERSION_RECORDS, versions=VERSIONS, files=VERSION_FILES)
+    response = _post_json(db, f"{UPDATE}/remove-files/versions", {"container_uuid": CONTAINER_UUID})
+    assert [
+        (version["version"], version["doi"], version["file_count"], version["is_latest"])
+        for version in response.json()
+    ] == [
+        (3, "10.5074/d.v3", 1, True),
+        (2, "10.5074/d.v2", 2, False),
+        (1, "10.5074/d.v1", 2, False),
+    ]
+
+    response = _post_json(
+        db,
+        f"{UPDATE}/remove-files/files",
+        {"container_uuid": CONTAINER_UUID, "dataset_uuid": VERSION_1},
+    )
+    assert [(file["name"], file["also_in_versions"]) for file in response.json()] == [
+        ("a.csv", [2, 3]),
+        ("b.csv", []),
+    ]
+
+
+@pytest.mark.parametrize("embargo_ok", [True, False])
+def test_the_embargo_update_always_gives_204(embargo_ok):
+    """The result of the database call is not checked, as in legacy."""
+    db = _FakeDB(embargo_ok=embargo_ok)
+    response = _put_json(
+        db,
+        f"{UPDATE}/embargos/update",
+        {"dataset_uuid": VERSION_2, "embargo_until_date": "2030-01-01"},
+    )
+    assert response.status_code == 204
+    assert db.calls == [("admin_update_embargo", VERSION_2, "2030-01-01")]
+
+
+@pytest.mark.parametrize("owner", [None, OWNER_UUID])
+def test_files_are_removed(caplog, owner):
+    """The database is told which administrator removed the files and whose
+    dataset it is (to clear that account's cache). The route logs nothing:
+    the database logs the removal itself."""
+    db = _FakeDB(dataset_rows=VERSION_RECORDS, files=VERSION_FILES)
+    body = REMOVAL if owner is None else {**REMOVAL, "owner_account_uuid": owner}
+    response = _put_json(db, f"{UPDATE}/remove-files/execute", body)
+    assert response.status_code == 204
+    assert db.calls == [
+        (
+            "admin_remove_files_from_version",
+            CONTAINER_UUID,
+            VERSION_2,
+            [FILE_A["uuid"]],
+            ADMIN_UUID,
+            owner,
+        )
+    ]
+    assert _log_lines(caplog) == []
+
+
+def test_a_removal_looks_up_the_version_in_its_container():
+    """The version must belong to the container in the request. It is not
+    read from the cache, so the DOI check sees the current DOI."""
+    db = _FakeDB(dataset_rows=VERSION_RECORDS, files=VERSION_FILES)
+    assert _put_json(db, f"{UPDATE}/remove-files/execute", REMOVAL).status_code == 204
+    assert db.dataset_queries == [
+        {
+            "dataset_uuid": VERSION_2,
+            "container_uuid": CONTAINER_UUID,
+            "is_published": True,
+            "use_cache": False,
+            "limit": 1,
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    "fails_on, removed, named",
+    [(FILE_A, 0, "a.csv"), (FILE_C, 1, FILE_C["uuid"])],
+    ids=["named-file", "file-without-a-name"],
+)
+def test_a_partial_removal_gives_500_and_an_audit_line(caplog, fails_on, removed, named):
+    """The removal stops at the file the database refuses. The answer and the
+    audit line say how many files were removed, and name the file it stopped
+    at, or give its UUID when the file has no name."""
+    db = _FakeDB(
+        dataset_rows=VERSION_RECORDS, files=VERSION_FILES, removal_fails_on=fails_on["uuid"]
+    )
+    body = {**REMOVAL, "file_uuids": [FILE_A["uuid"], FILE_C["uuid"]]}
+    response = _put_json(db, f"{UPDATE}/remove-files/execute", body)
+    message = (
+        f"Removed {removed} of 2 file(s), then failed on {named}. The removed files "
+        "are detached; the rest were left in place."
+    )
+    assert response.status_code == 500
+    assert response.json() == {"message": message, "code": "PartialRemoval"}
+    assert _log_lines(caplog) == [("AUDIT", message)]
+    # The log names the admin module, as for the other admin lines.
+    assert [r.name for r in caplog.records if r.levelname == "AUDIT"] == ["djehuty.views.admin"]

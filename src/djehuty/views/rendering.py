@@ -99,13 +99,15 @@ def set_cookie(response: Response, key: str, value: str) -> None:
     response.headers.append("set-cookie", dump_cookie(key, value, secure=config.in_production))
 
 
-def _audit(message: str) -> None:
+def audit(message: str, logger: logging.Logger = _log) -> None:
     """Log MESSAGE at the AUDIT level, like legacy's ``self.log.audit``.
 
-    ``ui.py`` adds the AUDIT level at start-up; without it, WARNING is used.
+    The log shows the name of LOGGER with the line, so a route passes its own
+    module's logger. ``ui.py`` adds the AUDIT level at start-up; without it,
+    WARNING is used.
     """
     level = logging.getLevelName("AUDIT")
-    _log.log(level if isinstance(level, int) else logging.WARNING, message)
+    logger.log(level if isinstance(level, int) else logging.WARNING, message)
 
 
 def build_page_context(request: Request, db) -> dict:
@@ -225,7 +227,7 @@ def error_500(audit_log_message: str | None = None) -> Response:
     """Port of legacy ``error_500``: an empty 500, and AUDIT_LOG_MESSAGE in the log."""
     if audit_log_message is None:
         audit_log_message = "An unexpected error has occurred (HTTP 500)."
-    _audit(audit_log_message)
+    audit(audit_log_message)
     return legacy_response(b"", status_code=500)
 
 

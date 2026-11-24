@@ -9,6 +9,7 @@ out of the OpenAPI schema.
 import csv
 import json
 import logging
+import re
 from datetime import datetime, timedelta
 from io import StringIO
 
@@ -18,11 +19,14 @@ from fastapi.responses import RedirectResponse
 from djehuty.api.dependencies import get_db
 from djehuty.services import datacite
 from djehuty.services import email as email_service
-from djehuty.utils.convenience import value_or_none
+from djehuty.utils.convenience import html_to_plaintext, value_or_none
+from djehuty.utils.rdf import uuid_to_uri
 from djehuty.views.rendering import (
     MalformedJsonError,
     accepts_html,
+    audit,
     cookie_token,
+    default_error_handling,
     error_400,
     error_405,
     error_406,
@@ -630,3 +634,342 @@ def admin_clear_sessions(request: Request, db=Depends(get_db)):
     _log.info("Invalidating sessions.")
     db.delete_all_sessions()
     return RedirectResponse("/", status_code=302)
+
+
+# ---------------------------------------------------------------------------
+# Update published dataset: the search, embargos and removing files
+# ---------------------------------------------------------------------------
+
+
+@router.api_route("/admin/update-published-dataset/search", methods=ANY_METHOD)
+def admin_update_published_dataset_search(request: Request, db=Depends(get_db)):
+    """Implements /admin/update-published-dataset/search.
+
+    The search of the embargo, licence, retract and remove-files pages: the
+    latest published version of each dataset whose title matches, at most 50.
+    """
+    handler = default_error_handling(request, "POST", "application/json")
+    if handler is not None:
+        return handler
+
+    token = cookie_token(request)
+    if not db.may_administer(token):
+        return html_error(request, db, 403)
+
+    try:
+        parameters = get_json(request)
+        search_for = validator.string_value(
+            parameters, "search_for", maximum_length=1024, strip_html=False
+        )
+    except validator.ValidationError as error:
+        return error_400(request, db, error.message, error.code)
+
+    search_query = None
+    if search_for is not None:
+        # Split on spaces, but keep a "quoted phrase" together, without the
+        # quotes. Brackets do not group words: the first part of the pattern
+        # already takes the "(", so the last part never matches, as in legacy.
+        search_terms = re.findall(r'[^" ]+|"[^"]+"|\([^)]+\)', search_for)
+        search_query = {
+            "operator": "AND",
+            "search_for": [term.strip('"') for term in search_terms],
+            "scope": ["title"],
+        }
+    records = db.datasets(
+        search_for=search_query,
+        search_for_raw=html_to_plaintext(search_for) if search_for else None,
+        is_latest=True,
+        is_published=True,
+        limit=50,
+    )
+    output = []
+    for dataset in records:
+        container_uuid = dataset.get("container_uuid")
+        version_count = None
+        if container_uuid is not None:
+            versions = db.dataset_versions(container_uri=uuid_to_uri(container_uuid, "container"))
+            version_count = len(versions) if versions is not None else None
+        output.append(
+            {
+                "uuid": dataset.get("uuid"),
+                "container_uuid": container_uuid,
+                "account_uuid": dataset.get("account_uuid"),
+                "title": dataset.get("title"),
+                "doi": dataset.get("doi"),
+                "version": dataset.get("version"),
+                "published_date": dataset.get("published_date"),
+                "version_count": version_count,
+                "is_embargoed": dataset.get("is_embargoed"),
+                "embargo_until_date": dataset.get("embargo_until_date"),
+                "embargo_type": dataset.get("embargo_type"),
+                "embargo_title": dataset.get("embargo_title"),
+                "embargo_reason": dataset.get("embargo_reason"),
+                "license_url": dataset.get("license_url"),
+                "license_name": dataset.get("license_name"),
+            }
+        )
+    return legacy_response(json.dumps(output))
+
+
+@router.api_route("/admin/update-published-dataset/embargos/update", methods=ANY_METHOD)
+def admin_embargo_update(request: Request, db=Depends(get_db)):
+    """Implements /admin/update-published-dataset/embargos/update."""
+    token = cookie_token(request)
+    if not db.may_administer(token):
+        return html_error(request, db, 403)
+
+    if request.method != "PUT":
+        return error_405(["PUT"])
+
+    handler = default_error_handling(request, "PUT", "application/json")
+    if handler is not None:
+        return handler
+
+    try:
+        parameters = get_json(request)
+        dataset_uuid = validator.string_value(parameters, "dataset_uuid", maximum_length=36)
+        embargo_until_date = validator.string_value(
+            parameters, "embargo_until_date", maximum_length=10
+        )
+    except validator.ValidationError as error:
+        return error_400(request, db, error.message, error.code)
+
+    if dataset_uuid is None or embargo_until_date is None:
+        return error_400(
+            request, db, "Missing dataset_uuid or embargo_until_date.", "MissingRequiredField"
+        )
+    if not validator.is_valid_uuid(dataset_uuid):
+        return error_400(request, db, "Invalid dataset_uuid.", "InvalidUuid")
+
+    # As in legacy, the dataset is not looked up and the result is not
+    # checked: this answers 204 even when nothing was changed.
+    db.admin_update_embargo(dataset_uuid, embargo_until_date)
+    return respond_204()
+
+
+@router.api_route("/admin/update-published-dataset/remove-files/versions", methods=ANY_METHOD)
+def admin_remove_files_versions(request: Request, db=Depends(get_db)):
+    """Implements /admin/update-published-dataset/remove-files/versions.
+
+    The published versions of a dataset, each with its DOI and number of
+    files, so the administrator can pick the version to remove files from.
+    """
+    handler = default_error_handling(request, "POST", "application/json")
+    if handler is not None:
+        return handler
+
+    token = cookie_token(request)
+    if not db.may_administer(token):
+        return html_error(request, db, 403)
+
+    try:
+        parameters = get_json(request)
+        container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
+    except validator.ValidationError as error:
+        return error_400(request, db, error.message, error.code)
+
+    if container_uuid is None:
+        return error_400(request, db, "Missing container_uuid.", "MissingRequiredField")
+    if not validator.is_valid_uuid(container_uuid):
+        return error_400(request, db, "Invalid container_uuid.", "InvalidUuid")
+
+    versions = db.dataset_versions(container_uri=uuid_to_uri(container_uuid, "container")) or []
+    version_numbers = [v.get("version") for v in versions if v.get("version") is not None]
+    latest_version = max(version_numbers, default=None)
+
+    output = []
+    for version in versions:
+        dataset_uuid = version.get("uuid")
+        records = db.datasets(
+            dataset_uuid=dataset_uuid, is_published=True, use_cache=False, limit=1
+        )
+        record = records[0] if records else {}
+        files = db.dataset_files(
+            dataset_uri=uuid_to_uri(dataset_uuid, "dataset"), private_view=True, limit=None
+        )
+        output.append(
+            {
+                "dataset_uuid": dataset_uuid,
+                "version": version.get("version"),
+                "posted_date": version.get("posted_date"),
+                "doi": record.get("doi"),
+                "title": record.get("title"),
+                "account_uuid": record.get("account_uuid"),
+                "file_count": len(files) if files is not None else 0,
+                "is_latest": version.get("version") == latest_version,
+            }
+        )
+    return legacy_response(json.dumps(output))
+
+
+@router.api_route("/admin/update-published-dataset/remove-files/files", methods=ANY_METHOD)
+def admin_remove_files_files(request: Request, db=Depends(get_db)):
+    """Implements /admin/update-published-dataset/remove-files/files.
+
+    The files of one published version. For each file, also_in_versions
+    lists the other versions that have the same file: removing it here leaves
+    it there.
+    """
+    handler = default_error_handling(request, "POST", "application/json")
+    if handler is not None:
+        return handler
+
+    token = cookie_token(request)
+    if not db.may_administer(token):
+        return html_error(request, db, 403)
+
+    try:
+        parameters = get_json(request)
+        container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
+        dataset_uuid = validator.string_value(parameters, "dataset_uuid", maximum_length=36)
+    except validator.ValidationError as error:
+        return error_400(request, db, error.message, error.code)
+
+    if container_uuid is None or dataset_uuid is None:
+        return error_400(
+            request, db, "Missing container_uuid or dataset_uuid.", "MissingRequiredField"
+        )
+    if not validator.is_valid_uuid(container_uuid):
+        return error_400(request, db, "Invalid container_uuid.", "InvalidUuid")
+    if not validator.is_valid_uuid(dataset_uuid):
+        return error_400(request, db, "Invalid dataset_uuid.", "InvalidUuid")
+
+    versions = db.dataset_versions(container_uri=uuid_to_uri(container_uuid, "container"))
+
+    # The files of the chosen version, and for every file the other versions it is in.
+    target_files = []
+    shared = {}
+    for version in versions or []:
+        version_dataset_uuid = version.get("uuid")
+        files = db.dataset_files(
+            dataset_uri=uuid_to_uri(version_dataset_uuid, "dataset"), private_view=True, limit=None
+        )
+        for file in files or []:
+            if version_dataset_uuid == dataset_uuid:
+                target_files.append(file)
+            else:
+                shared.setdefault(file.get("uuid"), []).append(version.get("version"))
+
+    output = [
+        {
+            "uuid": file.get("uuid"),
+            "name": file.get("name"),
+            "size": file.get("size"),
+            "is_link_only": file.get("is_link_only"),
+            "computed_md5": file.get("computed_md5"),
+            "also_in_versions": sorted(shared.get(file.get("uuid"), [])),
+        }
+        for file in target_files
+    ]
+    return legacy_response(json.dumps(output))
+
+
+@router.api_route("/admin/update-published-dataset/remove-files/execute", methods=ANY_METHOD)
+def admin_remove_files_execute(request: Request, db=Depends(get_db)):
+    """Implements /admin/update-published-dataset/remove-files/execute."""
+    token = cookie_token(request)
+    if not db.may_administer(token):
+        return html_error(request, db, 403)
+
+    if request.method != "PUT":
+        return error_405(["PUT"])
+
+    handler = default_error_handling(request, "PUT", "application/json")
+    if handler is not None:
+        return handler
+
+    try:
+        parameters = get_json(request)
+        container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
+        dataset_uuid = validator.string_value(parameters, "dataset_uuid", maximum_length=36)
+        confirm_doi = validator.string_value(parameters, "confirm_doi", maximum_length=255)
+        expected_doi = validator.string_value(parameters, "expected_doi", maximum_length=255)
+        owner_account_uuid = validator.string_value(
+            parameters, "owner_account_uuid", maximum_length=36, required=False
+        )
+        file_uuids = validator.array_value(parameters, "file_uuids", required=True)
+    except validator.ValidationError as error:
+        return error_400(request, db, error.message, error.code)
+
+    if None in (container_uuid, dataset_uuid, confirm_doi, expected_doi):
+        return error_400(
+            request,
+            db,
+            "Missing container_uuid, dataset_uuid, confirm_doi or expected_doi.",
+            "MissingRequiredField",
+        )
+    if not validator.is_valid_uuid(container_uuid):
+        return error_400(request, db, "Invalid container_uuid.", "InvalidUuid")
+    if not validator.is_valid_uuid(dataset_uuid):
+        return error_400(request, db, "Invalid dataset_uuid.", "InvalidUuid")
+    if owner_account_uuid is not None and not validator.is_valid_uuid(owner_account_uuid):
+        return error_400(request, db, "Invalid owner_account_uuid.", "InvalidUuid")
+    if not file_uuids:
+        return error_400(request, db, "No files selected.", "MissingRequiredField")
+    for file_uuid in file_uuids:
+        if not validator.is_valid_uuid(file_uuid):
+            return error_400(request, db, "Invalid file uuid in selection.", "InvalidUuid")
+
+    if confirm_doi.strip() != expected_doi.strip():
+        return error_400(
+            request, db, "Confirmation DOI does not match the dataset DOI.", "ConfirmationMismatch"
+        )
+
+    # The version must be a published version of this container, and its DOI
+    # must still be the one the administrator confirmed.
+    records = db.datasets(
+        dataset_uuid=dataset_uuid,
+        container_uuid=container_uuid,
+        is_published=True,
+        use_cache=False,
+        limit=1,
+    )
+    if not records:
+        return html_error(request, db, 404)
+    if value_or_none(records[0], "doi") != expected_doi.strip():
+        return error_400(
+            request,
+            db,
+            "The dataset DOI has changed; reload and try again.",
+            "ConfirmationMismatch",
+        )
+
+    # Only files of this version can be removed.
+    version_files = db.dataset_files(
+        dataset_uri=uuid_to_uri(dataset_uuid, "dataset"), private_view=True, limit=None
+    )
+    known_uuids = {file.get("uuid") for file in version_files or []}
+    if any(file_uuid not in known_uuids for file_uuid in file_uuids):
+        return error_400(
+            request,
+            db,
+            "One or more selected files are not part of this version.",
+            "UnknownFile",
+        )
+
+    admin_uuid = value_or_none(db.account_by_session_token(token), "uuid")
+    removed, failed_file_uuid = db.admin_remove_files_from_version(
+        container_uuid,
+        dataset_uuid,
+        file_uuids,
+        admin_uuid,
+        owner_account_uuid=owner_account_uuid,
+    )
+    if failed_file_uuid is not None:
+        # The files before the failed one are removed; the failed one and the
+        # rest are not. Name the failed file, or give its UUID.
+        failed_name = failed_file_uuid
+        for file in version_files or []:
+            if file.get("uuid") == failed_file_uuid:
+                failed_name = file.get("name") or failed_file_uuid
+                break
+        message = (
+            f"Removed {removed} of {len(file_uuids)} file(s), then failed on {failed_name}. "
+            "The removed files are detached; the rest were left in place."
+        )
+        audit(message, _log)
+        return legacy_response(
+            json.dumps({"message": message, "code": "PartialRemoval"}), status_code=500
+        )
+
+    return respond_204()

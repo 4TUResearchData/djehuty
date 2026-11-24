@@ -67,6 +67,7 @@ CC_BY_NC = "https://creativecommons.org/licenses/by-nc/4.0/"
 CC_BY = "https://creativecommons.org/licenses/by/4.0/"
 FILES_SEED_CONTAINER = "c0ffee00-0000-4000-8000-000000000001"
 FILES_SEED_DATASET = "c0ffee00-0000-4000-8000-000000000002"
+FILES_SEED_DOI = f"10.4121/remove-files-seed-{FILES_SEED_CONTAINER}"
 
 SEARCH_FIELDS = {
     "uuid",
@@ -485,6 +486,7 @@ class TestAdminUpdatePublishedDataset:
             f"{UPDATE}/search", data={"search_for": "Search Test Seed Dataset"}
         )
         assert response.status == 200
+        assert response.text() == json.dumps(response.json())
         rows = [r for r in response.json() if r["container_uuid"] == SEARCH_SEED_CONTAINER]
         assert len(rows) == 1
         assert set(rows[0]) == SEARCH_FIELDS
@@ -519,6 +521,26 @@ class TestAdminUpdatePublishedDataset:
         )
         _assert_415(response)
 
+    def test_search_checks_the_field(self, admin_page: Page):
+        """search_for must be text of at most 1024 characters, without HTML
+        that is not allowed."""
+        url = f"{UPDATE}/search"
+        _assert_400(
+            admin_page.request.post(url, data={"search_for": 5}),
+            "Expected a string for 'search_for'.",
+            "WrongValueType",
+        )
+        _assert_400(
+            admin_page.request.post(url, data={"search_for": "x" * 1025}),
+            "The value for 'search_for' is longer than 1024.",
+            "ValueTooLong",
+        )
+        _assert_400(
+            admin_page.request.post(url, data={"search_for": "<b>x</b>"}),
+            "The value for 'search_for' contains a disallowed pattern.",
+            "DisallowedPattern",
+        )
+
     def test_embargo_update_checks_privilege_before_method(self, page: Page):
         assert page.request.get(f"{UPDATE}/embargos/update").status == 403
 
@@ -536,6 +558,13 @@ class TestAdminUpdatePublishedDataset:
             ),
             "Invalid dataset_uuid.",
             "InvalidUuid",
+        )
+        _assert_400(
+            admin_page.request.put(
+                url, data={"dataset_uuid": _random_uuid(), "embargo_until_date": "2030-01-01T00"}
+            ),
+            "The value for 'embargo_until_date' is longer than 10.",
+            "ValueTooLong",
         )
 
     def test_embargo_update_does_not_check_the_dataset(self, admin_page: Page):
@@ -560,15 +589,19 @@ class TestAdminUpdatePublishedDataset:
             "MissingRequiredField",
         )
 
-        files = admin_page.request.post(
+        response = admin_page.request.post(
             f"{UPDATE}/remove-files/files",
             data={"container_uuid": FILES_SEED_CONTAINER, "dataset_uuid": FILES_SEED_DATASET},
-        ).json()
+        )
+        files = response.json()
+        assert response.text() == json.dumps(files)
         assert "keep-me.txt" in [file["name"] for file in files]
 
-        versions = admin_page.request.post(
+        response = admin_page.request.post(
             f"{UPDATE}/remove-files/versions", data={"container_uuid": FILES_SEED_CONTAINER}
-        ).json()
+        )
+        versions = response.json()
+        assert response.text() == json.dumps(versions)
         assert len(versions) == 1
         assert versions[0]["posted_date"].startswith("2026-03-01")
         assert versions == [
@@ -576,7 +609,7 @@ class TestAdminUpdatePublishedDataset:
                 "dataset_uuid": FILES_SEED_DATASET,
                 "version": 1,
                 "posted_date": versions[0]["posted_date"],
-                "doi": f"10.4121/remove-files-seed-{FILES_SEED_CONTAINER}",
+                "doi": FILES_SEED_DOI,
                 "title": "Remove Files Test Seed Dataset",
                 "account_uuid": get_account_uuid(ADMIN_EMAIL),
                 "file_count": len(files),
@@ -606,6 +639,13 @@ class TestAdminUpdatePublishedDataset:
         url = f"{UPDATE}/remove-files/execute"
         _assert_405(admin_page.request.get(url), "PUT")
 
+        # The list of files is read before the other fields are checked.
+        _assert_400(
+            admin_page.request.put(url, data={}),
+            "Missing required value for 'file_uuids'.",
+            "MissingRequiredField",
+        )
+
         body = {
             "container_uuid": _random_uuid(),
             "dataset_uuid": _random_uuid(),
@@ -626,6 +666,35 @@ class TestAdminUpdatePublishedDataset:
             "ConfirmationMismatch",
         )
 
+        response = admin_page.request.put(url, data=body)
+        assert response.status == 404
+        assert response.json() == {"message": "This resource does not exist."}
+
+    def test_remove_files_execute_checks_the_version(self, admin_page: Page):
+        """On the seed dataset: a DOI that is confirmed but is not the
+        version's DOI, a file that is not in the version, and the version
+        sent with another container. Spaces around the DOIs are ignored."""
+        url = f"{UPDATE}/remove-files/execute"
+        body = {
+            "container_uuid": FILES_SEED_CONTAINER,
+            "dataset_uuid": FILES_SEED_DATASET,
+            "confirm_doi": "10.4121/another-dataset",
+            "expected_doi": "10.4121/another-dataset",
+            "file_uuids": [_random_uuid()],
+        }
+        _assert_400(
+            admin_page.request.put(url, data=body),
+            "The dataset DOI has changed; reload and try again.",
+            "ConfirmationMismatch",
+        )
+        body["confirm_doi"] = f" {FILES_SEED_DOI}"
+        body["expected_doi"] = f"{FILES_SEED_DOI} "
+        _assert_400(
+            admin_page.request.put(url, data=body),
+            "One or more selected files are not part of this version.",
+            "UnknownFile",
+        )
+        body["container_uuid"] = _random_uuid()
         response = admin_page.request.put(url, data=body)
         assert response.status == 404
         assert response.json() == {"message": "This resource does not exist."}
