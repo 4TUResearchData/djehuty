@@ -8,7 +8,6 @@ legacy, and the port must keep them green. See
 docs/http-migration-admin-side-effects.md.
 
 Not covered here:
-    - retract/execute: it changes with #480.
     - Anything that calls DataCite, which only happens in production: the
       success path of repair-doi-registrations, and the DataCite part of
       license/update (see tests/unit/test_views_admin_side_effects.py).
@@ -813,6 +812,116 @@ class TestAdminLicenseUpdate:
         finally:
             assert _set_seed_license(admin_page, original).status == 204
         assert _seed_license(admin_page) == original
+
+
+# ---------------------------------------------------------------------------
+# Retract (admin-retract.js). test_admin_retract.py covers the page flow on
+# the retract seed dataset; these test the details of the endpoint.
+# ---------------------------------------------------------------------------
+
+RETRACT = f"{UPDATE}/retract/execute"
+
+
+def _search(page: Page, text: str) -> list[dict]:
+    """The published datasets the admin search finds for TEXT."""
+    return page.request.post(f"{UPDATE}/search", data={"search_for": text}).json()
+
+
+@pytest.fixture()
+def published_dataset(authenticated_page: Page) -> dict:
+    """Publish a new dataset and return its row from the admin search. It is a
+    metadata record, so it needs no file. The retract seed dataset is left
+    for test_admin_retract.py."""
+    container_uuid = get_container_uuid_from_url(create_draft_dataset(authenticated_page))
+    title = f"Retract Contract Dataset {container_uuid}"
+    fill_required_fields_and_publish(
+        authenticated_page, container_uuid, title=title, is_metadata_record=True
+    )
+    # Publishing goes through /review/goto-dataset, which leaves the browser
+    # in the review session: log in again as the admin.
+    authenticated_page.goto("/login")
+    authenticated_page.wait_for_url("**/my/dashboard**")
+    [row] = _search(authenticated_page, title)
+    return row
+
+
+@pytest.mark.admin
+class TestAdminRetract:
+    def test_checks_privilege_before_method(self, page: Page):
+        assert page.request.get(RETRACT).status == 403
+
+    def test_checks_method_then_accept(self, admin_page: Page):
+        _assert_405(admin_page.request.get(RETRACT), "PUT")
+        response = admin_page.request.put(RETRACT, data={}, headers={"Accept": "text/html"})
+        _assert_406(response, "application/json")
+
+    def test_validation(self, admin_page: Page):
+        _assert_400(
+            admin_page.request.put(RETRACT, data={}),
+            "Missing container_uuid, dataset_uuid, confirm_doi or expected_doi.",
+            "MissingRequiredField",
+        )
+        valid = {
+            "container_uuid": _random_uuid(),
+            "dataset_uuid": _random_uuid(),
+            "confirm_doi": "10.4121/example",
+            "expected_doi": "10.4121/example",
+        }
+        _assert_400(
+            admin_page.request.put(RETRACT, data={**valid, "container_uuid": 5}),
+            "Expected a string for 'container_uuid'.",
+            "WrongValueType",
+        )
+        _assert_400(
+            admin_page.request.put(RETRACT, data={**valid, "confirm_doi": "1" * 256}),
+            "The value for 'confirm_doi' is longer than 255.",
+            "ValueTooLong",
+        )
+        for field in ["container_uuid", "dataset_uuid", "owner_account_uuid"]:
+            _assert_400(
+                admin_page.request.put(RETRACT, data={**valid, field: "x"}),
+                f"Invalid {field}.",
+                "InvalidUuid",
+            )
+        _assert_400(
+            admin_page.request.put(RETRACT, data={**valid, "confirm_doi": "10.4121/other"}),
+            "Confirmation DOI does not match the dataset DOI.",
+            "ConfirmationMismatch",
+        )
+
+    def test_unknown_dataset_gives_204(self, admin_page: Page):
+        """The route does not check that the dataset exists: the database finds
+        nothing to change, and the answer is 204. Spaces around the DOIs are
+        ignored."""
+        response = admin_page.request.put(
+            RETRACT,
+            data={
+                "container_uuid": _random_uuid(),
+                "dataset_uuid": _random_uuid(),
+                "confirm_doi": " 10.4121/example",
+                "expected_doi": "10.4121/example ",
+            },
+        )
+        assert response.status == 204
+        assert response.text() == ""
+
+    def test_retracts_the_dataset(self, admin_page: Page, published_dataset: dict):
+        """204 without a body, and the admin search no longer finds the
+        dataset. The two DOIs are only compared with each other: neither is
+        this dataset's DOI."""
+        response = admin_page.request.put(
+            RETRACT,
+            data={
+                "container_uuid": published_dataset["container_uuid"],
+                "dataset_uuid": published_dataset["uuid"],
+                "owner_account_uuid": published_dataset["account_uuid"],
+                "confirm_doi": "10.4121/not-this-dataset",
+                "expected_doi": "10.4121/not-this-dataset",
+            },
+        )
+        assert response.status == 204
+        assert response.text() == ""
+        assert _search(admin_page, published_dataset["title"]) == []
 
 
 # ---------------------------------------------------------------------------

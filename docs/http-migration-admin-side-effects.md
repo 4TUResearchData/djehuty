@@ -122,6 +122,23 @@ e-mail.
 - If it stops halfway, it writes an audit log entry and answers `500` with
   the JSON error code `PartialRemoval`.
 
+`/admin/update-published-dataset/retract/execute`
+
+- Only retracts a dataset with at most one published version: it counts the
+  container's versions with `dataset_versions(container_uri=...)`, and more
+  than one gives `400` with the code `MultipleVersions`.
+- Retracts the version: `admin_retract_dataset(container_uuid, dataset_uuid,
+  admin_uuid, owner_account_uuid=...)`. The database uses the owner's UUID,
+  if the request sends one, to clear that account's cache. If that fails:
+  `500`.
+- Unlike `remove-files/execute`, it does not look the dataset up. It only
+  checks that `confirm_doi` and `expected_doi` are the same, not that they
+  are the dataset's DOI, and it does not check that the dataset exists or
+  belongs to the container. An unknown dataset changes nothing and still
+  gives `204`. A real dataset sent with another container is not retracted
+  either, but the database still deletes its reviews (it finds them by the
+  dataset alone), and the answer is also `204`.
+
 ### SPARQL
 
 `POST /admin/sparql`
@@ -228,7 +245,7 @@ checks gets the error of the first one.
 | Maintenance buttons | privilege only |
 | `merge/preview`, `merge/execute` | method, privilege, body |
 | `search`, `remove-files/versions`, `remove-files/files` | method, accepts JSON, privilege, body |
-| `embargos/update`, `license/update`, `remove-files/execute` | privilege, method, accepts JSON, body |
+| `embargos/update`, `license/update`, `remove-files/execute`, `retract/execute` | privilege, method, accepts JSON, body |
 
 **`405` responses** are plain text, for example
 `Acceptable methods: ['PUT']` (the Python list is printed as it is).
