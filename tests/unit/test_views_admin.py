@@ -3,7 +3,7 @@
 Each request goes to the legacy WSGI app (djehuty.web.wsgi.WebServer) and to
 the new app, with the same fake database, and the answers are compared:
 status, body (apart from the random nonce), Content-Type and the Server header.
-Delete this file when legacy is removed.
+Delete this file when the legacy /admin/ handlers are removed from wsgi.py.
 """
 
 import logging

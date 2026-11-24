@@ -6,7 +6,7 @@ remove-files routes of /admin/update-published-dataset. Each request goes to
 the legacy WSGI app (djehuty.web.wsgi.WebServer) and to the new app, each with
 its own fake database, and the two are compared: the answer, the database
 calls, the e-mails sent, the requests to DataCite and the log lines. Delete
-this file when legacy is removed.
+this file when the legacy /admin/ handlers are removed from wsgi.py.
 """
 
 import json
