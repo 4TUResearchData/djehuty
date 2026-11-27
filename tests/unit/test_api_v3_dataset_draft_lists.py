@@ -1,0 +1,73 @@
+"""Unit tests for GET /v3/datasets/<id>/references and /tags.
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from djehuty.application import create_app
+
+AUTH = {"Authorization": "tok"}
+CONTAINER = "96ce94cb-7e76-4fe0-8dc3-70b947165b72"
+PUBLISHED = {"uuid": "v1", "uri": "dataset:v1", "account_uuid": "owner-1"}
+DRAFT = {"uuid": "draft", "uri": "dataset:draft", "account_uuid": "owner-1"}
+
+REFERENCES = {
+    "dataset:v1": [{"url": "https://doi.org/10.1234/published"}],
+    "dataset:draft": [
+        {"url": "https://doi.org/10.1234/published"},
+        {"url": "https://doi.org/10.1234/draft-only"},
+    ],
+}
+TAGS = {
+    "dataset:v1": [{"tag": "published"}],
+    "dataset:draft": [{"tag": "published"}, {"tag": "draft-only"}],
+}
+
+
+class _Cache:
+    def invalidate_by_prefix(self, prefix):
+        pass
+
+
+class _Db:
+    def __init__(self):
+        self.cache = _Cache()
+
+    def account_by_session_token(self, token):
+        return {"uuid": "owner-1"} if token == "tok" else None
+
+    def datasets(self, is_published=True, **kwargs):
+        # is_published=None matches every record; the published one comes first!
+        return [DRAFT] if is_published is False else [PUBLISHED, DRAFT]
+
+    def references(self, item_uri=None, **kwargs):
+        return REFERENCES[item_uri]
+
+    def tags(self, item_uri=None, **kwargs):
+        return TAGS[item_uri]
+
+    def __getattr__(self, name):
+        return lambda *a, **k: []
+
+
+@pytest.fixture
+def client():
+    return TestClient(create_app(_Db()))
+
+
+def test_references_lists_the_draft(client):
+    response = client.get(f"/v3/datasets/{CONTAINER}/references", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json() == [record["url"] for record in REFERENCES["dataset:draft"]]
+
+
+def test_tags_lists_the_draft(client):
+    response = client.get(f"/v3/datasets/{CONTAINER}/tags", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json() == [record["tag"] for record in TAGS["dataset:draft"]]
+
+
+@pytest.mark.parametrize("resource", ["references", "tags"])
+def test_listing_requires_a_session(client, resource):
+    response = client.get(f"/v3/datasets/{CONTAINER}/{resource}")
+    assert response.status_code in (401, 403)
