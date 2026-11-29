@@ -637,7 +637,8 @@ def admin_clear_sessions(request: Request, db=Depends(get_db)):
 
 
 # ---------------------------------------------------------------------------
-# Update published dataset: the search, embargos, licences and removing files
+# Update published dataset: the search, embargos, licences, retracting and
+# removing files
 # ---------------------------------------------------------------------------
 
 
@@ -945,6 +946,72 @@ def admin_license_update(request: Request, db=Depends(get_db)):
                 first_failed,
             )
 
+    return respond_204()
+
+
+@router.api_route("/admin/update-published-dataset/retract/execute", methods=ANY_METHOD)
+def admin_retract_execute(request: Request, db=Depends(get_db)):
+    """Implements /admin/update-published-dataset/retract/execute."""
+    token = cookie_token(request)
+    if not db.may_administer(token):
+        return html_error(request, db, 403)
+
+    if request.method != "PUT":
+        return error_405(["PUT"])
+
+    handler = default_error_handling(request, "PUT", "application/json")
+    if handler is not None:
+        return handler
+
+    try:
+        parameters = get_json(request)
+        container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
+        dataset_uuid = validator.string_value(parameters, "dataset_uuid", maximum_length=36)
+        confirm_doi = validator.string_value(parameters, "confirm_doi", maximum_length=255)
+        expected_doi = validator.string_value(parameters, "expected_doi", maximum_length=255)
+        owner_account_uuid = validator.string_value(
+            parameters, "owner_account_uuid", maximum_length=36, required=False
+        )
+    except validator.ValidationError as error:
+        return error_400(request, db, error.message, error.code)
+
+    if None in (container_uuid, dataset_uuid, confirm_doi, expected_doi):
+        return error_400(
+            request,
+            db,
+            "Missing container_uuid, dataset_uuid, confirm_doi or expected_doi.",
+            "MissingRequiredField",
+        )
+    if not validator.is_valid_uuid(container_uuid):
+        return error_400(request, db, "Invalid container_uuid.", "InvalidUuid")
+    if not validator.is_valid_uuid(dataset_uuid):
+        return error_400(request, db, "Invalid dataset_uuid.", "InvalidUuid")
+    if owner_account_uuid is not None and not validator.is_valid_uuid(owner_account_uuid):
+        return error_400(request, db, "Invalid owner_account_uuid.", "InvalidUuid")
+
+    # The two DOIs are only compared with each other. Unlike the removal of
+    # files, the dataset is not looked up.
+    if confirm_doi.strip() != expected_doi.strip():
+        return error_400(
+            request, db, "Confirmation DOI does not match the dataset DOI.", "ConfirmationMismatch"
+        )
+
+    # Only a dataset with at most one published version can be retracted.
+    versions = db.dataset_versions(container_uri=uuid_to_uri(container_uuid, "container"))
+    if versions is not None and len(versions) > 1:
+        return error_400(
+            request,
+            db,
+            "This dataset has more than one published version and cannot be retracted "
+            "via this tool.",
+            "MultipleVersions",
+        )
+
+    admin_uuid = value_or_none(db.account_by_session_token(token), "uuid")
+    if not db.admin_retract_dataset(
+        container_uuid, dataset_uuid, admin_uuid, owner_account_uuid=owner_account_uuid
+    ):
+        return error_500()
     return respond_204()
 
 

@@ -827,20 +827,23 @@ def _search(page: Page, text: str) -> list[dict]:
     return page.request.post(f"{UPDATE}/search", data={"search_for": text}).json()
 
 
-@pytest.fixture()
-def published_dataset(authenticated_page: Page) -> dict:
-    """Publish a new dataset and return its row from the admin search. It is a
-    metadata record, so it needs no file. The retract seed dataset is left
-    for test_admin_retract.py."""
-    container_uuid = get_container_uuid_from_url(create_draft_dataset(authenticated_page))
-    title = f"Retract Contract Dataset {container_uuid}"
-    fill_required_fields_and_publish(
-        authenticated_page, container_uuid, title=title, is_metadata_record=True
-    )
+def _publish(page: Page, container_uuid: str, title: str):
+    """Publish the container's draft as a metadata record, so it needs no
+    file."""
+    fill_required_fields_and_publish(page, container_uuid, title=title, is_metadata_record=True)
     # Publishing goes through /review/goto-dataset, which leaves the browser
     # in the review session: log in again as the admin.
-    authenticated_page.goto("/login")
-    authenticated_page.wait_for_url("**/my/dashboard**")
+    page.goto("/login")
+    page.wait_for_url("**/my/dashboard**")
+
+
+@pytest.fixture()
+def published_dataset(authenticated_page: Page) -> dict:
+    """Publish a new dataset and return its row from the admin search. The
+    retract seed dataset is left for test_admin_retract.py."""
+    container_uuid = get_container_uuid_from_url(create_draft_dataset(authenticated_page))
+    title = f"Retract Contract Dataset {container_uuid}"
+    _publish(authenticated_page, container_uuid, title)
     [row] = _search(authenticated_page, title)
     return row
 
@@ -868,6 +871,13 @@ class TestAdminRetract:
             "expected_doi": "10.4121/example",
         }
         _assert_400(
+            admin_page.request.put(
+                RETRACT, data={key: value for key, value in valid.items() if key != "confirm_doi"}
+            ),
+            "Missing container_uuid, dataset_uuid, confirm_doi or expected_doi.",
+            "MissingRequiredField",
+        )
+        _assert_400(
             admin_page.request.put(RETRACT, data={**valid, "container_uuid": 5}),
             "Expected a string for 'container_uuid'.",
             "WrongValueType",
@@ -891,19 +901,48 @@ class TestAdminRetract:
 
     def test_unknown_dataset_gives_204(self, admin_page: Page):
         """The route does not check that the dataset exists: the database finds
-        nothing to change, and the answer is 204. Spaces around the DOIs are
-        ignored."""
+        nothing to change, and the answer is 204. Allowed HTML is removed from
+        the DOIs, and spaces around them are ignored."""
         response = admin_page.request.put(
             RETRACT,
             data={
                 "container_uuid": _random_uuid(),
                 "dataset_uuid": _random_uuid(),
-                "confirm_doi": " 10.4121/example",
+                "confirm_doi": " <em>10.4121/example</em>",
                 "expected_doi": "10.4121/example ",
             },
         )
         assert response.status == 204
         assert response.text() == ""
+
+    def test_refuses_a_dataset_with_several_versions(
+        self, admin_page: Page, published_dataset: dict
+    ):
+        """After a second version is published, the route refuses, and the
+        admin search still finds the dataset, unchanged."""
+        container_uuid = published_dataset["container_uuid"]
+        admin_page.goto(f"/my/datasets/{container_uuid}/new-version-draft")
+        admin_page.wait_for_url("**/my/datasets/*/edit")
+        _publish(admin_page, container_uuid, published_dataset["title"])
+        [row] = _search(admin_page, published_dataset["title"])
+        assert row["version_count"] == 2
+
+        response = admin_page.request.put(
+            RETRACT,
+            data={
+                "container_uuid": container_uuid,
+                "dataset_uuid": row["uuid"],
+                "confirm_doi": "10.4121/example",
+                "expected_doi": "10.4121/example",
+            },
+        )
+        _assert_400(
+            response,
+            "This dataset has more than one published version and cannot be retracted "
+            "via this tool.",
+            "MultipleVersions",
+        )
+        assert _search(admin_page, published_dataset["title"]) == [row]
 
     def test_retracts_the_dataset(self, admin_page: Page, published_dataset: dict):
         """204 without a body, and the admin search no longer finds the

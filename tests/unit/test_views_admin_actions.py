@@ -1,12 +1,13 @@
 """The admin actions on the new stack answer and act like legacy.
 
 Covers the quota approve and deny links, the account merge, impersonation,
-/admin/sparql, the maintenance buttons, and the search, embargo, licence and
-remove-files routes of /admin/update-published-dataset. Each request goes to
-the legacy WSGI app (djehuty.web.wsgi.WebServer) and to the new app, each with
-its own fake database, and the two are compared: the answer, the database
-calls, the e-mails sent, the requests to DataCite and the log lines. Delete
-this file when the legacy /admin/ handlers are removed from wsgi.py.
+/admin/sparql, the maintenance buttons, and the search, embargo, licence,
+retract and remove-files routes of /admin/update-published-dataset. Each
+request goes to the legacy WSGI app (djehuty.web.wsgi.WebServer) and to the
+new app, each with its own fake database, and the two are compared: the
+answer, the database calls, the e-mails sent, the requests to DataCite and
+the log lines. Delete this file when the legacy /admin/ handlers are removed
+from wsgi.py.
 """
 
 import json
@@ -168,6 +169,10 @@ SEARCH_RESULTS = [
     {"uuid": "lost-uuid", "container_uuid": UNKNOWN_UUID, "title": "Lost versions"},
     {"uuid": "orphan-uuid", "title": "No container"},
 ]
+# The retract route refuses a dataset with more than one published version.
+# This container has one.
+SINGLE_VERSION_CONTAINER = "99999999-9999-4999-8999-999999999999"
+SINGLE_VERSION = "99999999-9999-4999-8999-999999999991"
 
 
 class _Cache:
@@ -202,6 +207,7 @@ class _FakeDB:
         license_write_ok=True,
         license_undo_ok=True,
         latest_fields=None,
+        retract_ok=True,
     ):
         self.calls = []
         self.cache = _Cache(self.calls)
@@ -224,6 +230,8 @@ class _FakeDB:
         # Fields to change in the record of the latest version; None removes
         # the field.
         self.latest_fields = latest_fields or {}
+        # The result of admin_retract_dataset.
+        self.retract_ok = retract_ok
 
     def _version_record(self, dataset_uuid):
         record = dict(VERSION_RECORDS[dataset_uuid])
@@ -361,6 +369,8 @@ class _FakeDB:
             return [dict(version) for version in VERSIONS]
         if kwargs.get("container_uri") == f"container:{UNKNOWN_UUID}":
             return None
+        if kwargs.get("container_uri") == f"container:{SINGLE_VERSION_CONTAINER}":
+            return [{"uuid": SINGLE_VERSION, "version": 1}]
         return []
 
     def dataset_files(self, **kwargs):
@@ -390,6 +400,20 @@ class _FakeDB:
         if self.removal_fails_on in file_uuids:
             return file_uuids.index(self.removal_fails_on), self.removal_fails_on
         return len(file_uuids), None
+
+    def admin_retract_dataset(
+        self, container_uuid, dataset_uuid, admin_account_uuid, owner_account_uuid=None
+    ):
+        self.calls.append(
+            (
+                "admin_retract_dataset",
+                container_uuid,
+                dataset_uuid,
+                admin_account_uuid,
+                owner_account_uuid,
+            )
+        )
+        return self.retract_ok
 
     def collections(self, **kwargs):
         self.calls.append(("collections", kwargs))
@@ -938,13 +962,15 @@ def test_repair_sends_the_metadata_and_saves_the_doi(compare, datacite_api, new_
 
 
 # ---------------------------------------------------------------------------
-# Update published dataset: the search, embargos and removing files
+# Update published dataset: the search, embargos, licences, retracting and
+# removing files
 # ---------------------------------------------------------------------------
 
 UPDATE = "/admin/update-published-dataset"
 SEARCH = f"{UPDATE}/search"
 EMBARGO_UPDATE = f"{UPDATE}/embargos/update"
 LICENSE_UPDATE = f"{UPDATE}/license/update"
+RETRACT = f"{UPDATE}/retract/execute"
 VERSIONS_LOOKUP = f"{UPDATE}/remove-files/versions"
 FILES_LOOKUP = f"{UPDATE}/remove-files/files"
 REMOVE_FILES = f"{UPDATE}/remove-files/execute"
@@ -955,6 +981,7 @@ UPDATE_ROUTES = {
     FILES_LOOKUP: "POST",
     EMBARGO_UPDATE: "PUT",
     LICENSE_UPDATE: "PUT",
+    RETRACT: "PUT",
     REMOVE_FILES: "PUT",
 }
 # "text/html" alone gives 406 before the body is read. A client that accepts
@@ -1191,6 +1218,80 @@ def test_a_refused_version_record_is_undone(compare, datacite_api, in_production
         f"Undid the licence change for {VERSION_3} because DOI record "
         "version 3 could not be updated."
     ) in caplog.messages
+
+
+# Retract the only published version of a container. The two DOIs only have to
+# be the same: the dataset is not looked up.
+RETRACTION = {
+    "container_uuid": SINGLE_VERSION_CONTAINER,
+    "dataset_uuid": SINGLE_VERSION,
+    "confirm_doi": "10.5074/single",
+    "expected_doi": "10.5074/single",
+}
+RETRACT_BODIES = {
+    "retracted": RETRACTION,
+    "with-owner": {**RETRACTION, "owner_account_uuid": FROM["uuid"]},
+    "spaces-around-the-doi": {
+        **RETRACTION,
+        "confirm_doi": " 10.5074/single ",
+        "expected_doi": "10.5074/single ",
+    },
+    # Allowed HTML is removed before the DOIs are compared.
+    "html-around-the-doi": {**RETRACTION, "confirm_doi": "<em>10.5074/single</em>"},
+    "disallowed-html": {**RETRACTION, "confirm_doi": "<b>10.5074/single</b>"},
+    "several-versions": {**RETRACTION, "container_uuid": UPDATED_CONTAINER},
+    "no-versions": {**RETRACTION, "container_uuid": DATASET_CONTAINER},
+    "versions-unknown": {**RETRACTION, "container_uuid": UNKNOWN_UUID},
+    "unknown-dataset": {**RETRACTION, "dataset_uuid": UNKNOWN_UUID},
+    "empty-body": {},
+    "no-confirm-doi": {key: value for key, value in RETRACTION.items() if key != "confirm_doi"},
+    "invalid-container": {**RETRACTION, "container_uuid": "x"},
+    "invalid-dataset": {**RETRACTION, "dataset_uuid": "x"},
+    "invalid-owner": {**RETRACTION, "owner_account_uuid": "x"},
+    "number-as-container": {**RETRACTION, "container_uuid": 5},
+    "too-long-uuid": {**RETRACTION, "container_uuid": f"{SINGLE_VERSION_CONTAINER}0"},
+    "doi-not-confirmed": {**RETRACTION, "confirm_doi": "10.5074/other"},
+    "long-doi": {**RETRACTION, "confirm_doi": "x" * 256},
+    "list": [],
+    "null": None,
+}
+
+
+@pytest.mark.parametrize("body", RETRACT_BODIES.values(), ids=RETRACT_BODIES.keys())
+@pytest.mark.parametrize("accept", UPDATE_ACCEPTS)
+def test_retract_execute(compare, body, accept):
+    compare("PUT", RETRACT, _json(body), token=ADMIN, accept=accept, content_type=JSON)
+
+
+@pytest.mark.parametrize("accept", UPDATE_ACCEPTS)
+def test_a_failed_retraction_gives_500(compare, accept):
+    compare(
+        "PUT",
+        RETRACT,
+        _json(RETRACTION),
+        db_options={"retract_ok": False},
+        token=ADMIN,
+        accept=accept,
+        content_type=JSON,
+    )
+
+
+def test_a_retraction_calls_the_database(compare, new_db):
+    """A check that the comparison above really compares the calls."""
+    response = compare(
+        "PUT", RETRACT, _json(RETRACT_BODIES["with-owner"]), token=ADMIN, content_type=JSON
+    )
+    assert response.status_code == 204
+    assert new_db.calls == [
+        ("dataset_versions", {"container_uri": f"container:{SINGLE_VERSION_CONTAINER}"}),
+        (
+            "admin_retract_dataset",
+            SINGLE_VERSION_CONTAINER,
+            SINGLE_VERSION,
+            f"{ADMIN}-uuid",
+            FROM["uuid"],
+        ),
+    ]
 
 
 LOOKUP_BODIES = {

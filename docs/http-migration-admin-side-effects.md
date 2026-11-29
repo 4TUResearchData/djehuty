@@ -126,7 +126,8 @@ e-mail.
 
 - Only retracts a dataset with at most one published version: it counts the
   container's versions with `dataset_versions(container_uri=...)`, and more
-  than one gives `400` with the code `MultipleVersions`.
+  than one gives `400` with the code `MultipleVersions`. If that query
+  fails, the database gives an empty list, so the retraction goes ahead.
 - Retracts the version: `admin_retract_dataset(container_uuid, dataset_uuid,
   admin_uuid, owner_account_uuid=...)`. The database uses the owner's UUID,
   if the request sends one, to clear that account's cache. If that fails:

@@ -95,6 +95,16 @@ LICENSE_CHANGE = {
 # The calls to datacite.update_item_doi for the two records.
 SEND_CONTAINER_DOI = ("update_item_doi", CONTAINER_UUID, "dataset", None, False, CONTAINER_DOI)
 SEND_VERSION_DOI = ("update_item_doi", CONTAINER_UUID, "dataset", 3, False, None)
+# Retract version 1. The two DOIs only have to be the same: the dataset is not
+# looked up.
+RETRACT = f"{UPDATE}/retract/execute"
+RETRACTION = {
+    "container_uuid": CONTAINER_UUID,
+    "dataset_uuid": VERSION_1,
+    "confirm_doi": "10.5074/d.v1",
+    "expected_doi": "10.5074/d.v1",
+}
+ONLY_VERSION_1 = [{"uuid": VERSION_1, "version": 1}]
 
 
 class _Cache:
@@ -129,6 +139,7 @@ class _FakeDB:
         removal_fails_on=None,
         license_write_ok=True,
         license_undo_ok=True,
+        retract_ok=True,
     ):
         self.dataset_rows = dataset_rows
         self.update_ok = update_ok
@@ -149,10 +160,13 @@ class _FakeDB:
         # and of the next one (the undo).
         self.license_write_ok = license_write_ok
         self.license_undo_ok = license_undo_ok
+        self.retract_ok = retract_ok
         self.calls = []
         self.cache = _Cache(self.calls)
         # The arguments of each datasets() call: the search sends its query there.
         self.dataset_queries = []
+        # The arguments of each dataset_versions() call.
+        self.version_queries = []
 
     def account_by_session_token(self, token):
         # The merge log line names the administrator.
@@ -181,6 +195,7 @@ class _FakeDB:
         return rows
 
     def dataset_versions(self, **kwargs):
+        self.version_queries.append(kwargs)
         return [dict(version) for version in self.versions]
 
     def dataset_files(self, **kwargs):
@@ -228,6 +243,20 @@ class _FakeDB:
         if self.removal_fails_on in file_uuids:
             return file_uuids.index(self.removal_fails_on), self.removal_fails_on
         return len(file_uuids), None
+
+    def admin_retract_dataset(
+        self, container_uuid, dataset_uuid, admin_account_uuid, owner_account_uuid=None
+    ):
+        self.calls.append(
+            (
+                "admin_retract_dataset",
+                container_uuid,
+                dataset_uuid,
+                admin_account_uuid,
+                owner_account_uuid,
+            )
+        )
+        return self.retract_ok
 
     def update_quota_request(self, quota_request_uuid, status=None):
         self.calls.append(("update_quota_request", quota_request_uuid, status))
@@ -628,7 +657,8 @@ def test_clear_sessions(caplog):
 
 
 # ---------------------------------------------------------------------------
-# Update published dataset: the search, embargos, licences and removing files
+# Update published dataset: the search, embargos, licences, retracting and
+# removing files
 # ---------------------------------------------------------------------------
 
 
@@ -905,6 +935,36 @@ def test_a_failed_undo_gives_500(
         ),
         ("AUDIT", audit_line),
     ]
+
+
+@pytest.mark.parametrize("owner", [None, OWNER_UUID])
+def test_a_dataset_is_retracted(caplog, owner):
+    """The route counts the container's published versions, then tells the
+    database which administrator retracted the dataset and whose dataset it
+    is (to clear that account's cache). The route logs nothing: the database
+    logs the retraction itself."""
+    db = _FakeDB(versions=ONLY_VERSION_1)
+    body = RETRACTION if owner is None else {**RETRACTION, "owner_account_uuid": owner}
+    assert _put_json(db, RETRACT, body).status_code == 204
+    assert db.version_queries == [{"container_uri": f"container:{CONTAINER_UUID}"}]
+    assert db.calls == [("admin_retract_dataset", CONTAINER_UUID, VERSION_1, ADMIN_UUID, owner)]
+    assert _log_lines(caplog) == []
+
+
+def test_a_container_without_versions_is_still_sent_to_the_database():
+    """Only more than one published version stops a retraction. The database
+    also gives an empty list when it cannot read the versions, so a failed
+    lookup does not stop a retraction either."""
+    db = _FakeDB(versions=())
+    assert _put_json(db, RETRACT, RETRACTION).status_code == 204
+    assert db.calls == [("admin_retract_dataset", CONTAINER_UUID, VERSION_1, ADMIN_UUID, None)]
+
+
+def test_a_failed_retraction_gives_500(caplog):
+    db = _FakeDB(versions=ONLY_VERSION_1, retract_ok=False)
+    assert _put_json(db, RETRACT, RETRACTION).status_code == 500
+    assert db.calls == [("admin_retract_dataset", CONTAINER_UUID, VERSION_1, ADMIN_UUID, None)]
+    assert _log_lines(caplog) == [("AUDIT", "An unexpected error has occurred (HTTP 500).")]
 
 
 @pytest.mark.parametrize("owner", [None, OWNER_UUID])
