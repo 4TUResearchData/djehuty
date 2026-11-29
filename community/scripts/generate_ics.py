@@ -126,10 +126,7 @@ def build_description(event, path):
         "relevant to the djehuty project."
     )
 
-    parts.append(
-        f"Rolling Notes: {ROLLING_NOTES_URL}\n"
-        f"Community website: {COMMUNITY_SITE_URL}"
-    )
+    parts.append(f"Rolling Notes: {ROLLING_NOTES_URL}\nCommunity website: {COMMUNITY_SITE_URL}")
 
     return "\n\n".join(parts)
 
@@ -147,8 +144,9 @@ def build_vevent(event, dtstamp):
 
     hour, minute = parse_time(time_str)
     local_start = datetime.datetime.combine(
-        date_str if isinstance(date_str, datetime.date) else
-        datetime.date.fromisoformat(str(date_str)),
+        date_str
+        if isinstance(date_str, datetime.date)
+        else datetime.date.fromisoformat(str(date_str)),
         datetime.time(hour, minute),
         tzinfo=EVENT_TZ,
     )
