@@ -264,9 +264,9 @@ class MigrationRunner:
         ``djht:Category`` for graphs seeded before the marker existed.
         """
 
-        return self._ask(
-            f'<this> <{_LEGACY_INIT_URI}> "true"^^<{XSD.boolean}>'
-        ) or self._ask(f"?category a <{_LEGACY_DJHT}Category>")
+        return self._ask(f'<this> <{_LEGACY_INIT_URI}> "true"^^<{XSD.boolean}>') or self._ask(
+            f"?category a <{_LEGACY_DJHT}Category>"
+        )
 
     def _mark_state_graph_seeded(self):
         """Write the ``<this> djht:initialized`` marker (idempotent)."""
