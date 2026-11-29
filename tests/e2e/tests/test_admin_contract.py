@@ -281,6 +281,65 @@ class TestAdminPages:
 
 
 # ---------------------------------------------------------------------------
+# Unknown paths
+# ---------------------------------------------------------------------------
+
+# Paths under /admin/ that no route has: a made-up one, known paths with a
+# trailing slash, a known path without its last part, and paths with doubled
+# slashes that have no route once the slashes are merged.
+UNKNOWN_PATHS = [
+    "/admin/",
+    "/admin/no-such-page",
+    "/admin/dashboard/",
+    f"{UPDATE}/search/",
+    "/admin/impersonate/",
+    "/admin//no-such-page",
+    "/admin/dashboard//",
+]
+
+# Paths with doubled slashes that have a route once the slashes are merged,
+# and where legacy's URL map redirects them.
+DOUBLED_SLASHES = {
+    "/admin//dashboard?a=1": "/admin/dashboard?a=1",
+    # The client sends these characters raw; the Location quotes them.
+    "/admin//dashboard?a={x}|^": "/admin/dashboard?a=%7Bx%7D%7C%5E",
+    "/admin///users///merge": "/admin/users/merge",
+    f"{UPDATE}//search": f"{UPDATE}/search",
+}
+
+
+@pytest.mark.admin
+class TestAdminUnknownPaths:
+    @pytest.mark.parametrize("path", UNKNOWN_PATHS)
+    def test_gives_the_404_page(self, admin_page: Page, path):
+        """Every method gets the 404 page, and a trailing slash is not
+        redirected."""
+        for method in ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]:
+            response = admin_page.request.fetch(
+                path, method=method, headers={"Accept": "text/html"}, max_redirects=0
+            )
+            assert response.status == 404, f"{method} {path}"
+            assert "Oops! This page cannot be found." in response.text(), f"{method} {path}"
+
+    @pytest.mark.parametrize("path", UNKNOWN_PATHS)
+    def test_gives_json_to_other_clients(self, page: Page, path):
+        """A client that does not ask for HTML, here without a session, gets
+        legacy's JSON, spacing included."""
+        response = page.request.get(path, max_redirects=0)
+        assert response.status == 404
+        assert response.text() == '{"message": "This resource does not exist."}'
+
+    @pytest.mark.parametrize("path, merged", DOUBLED_SLASHES.items())
+    def test_redirects_doubled_slashes(self, page: Page, path, merged):
+        """Every method, here without a session, is redirected to the merged
+        path, as an absolute URL with the host the client asked for."""
+        for method in ["GET", "POST", "PUT", "DELETE"]:
+            response = page.request.fetch(path, method=method, max_redirects=0)
+            assert response.status == 308, f"{method} {path}"
+            assert response.headers["location"] == f"{BASE_URL}{merged}", f"{method} {path}"
+
+
+# ---------------------------------------------------------------------------
 # SPARQL
 # ---------------------------------------------------------------------------
 

@@ -12,9 +12,12 @@ import logging
 import re
 from datetime import datetime, timedelta
 from io import StringIO
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
+from werkzeug.routing import Map, RequestRedirect
+from werkzeug.sansio.utils import get_host
 
 from djehuty.api.dependencies import get_db
 from djehuty.services import datacite
@@ -39,6 +42,7 @@ from djehuty.views.rendering import (
     render_page,
     respond_204,
     set_cookie,
+    werkzeug_response,
 )
 from djehuty.web import validator
 from djehuty.web.config import config
@@ -1241,3 +1245,52 @@ def admin_remove_files_execute(request: Request, db=Depends(get_db)):
         )
 
     return respond_204()
+
+
+# ---------------------------------------------------------------------------
+# Unknown paths
+# ---------------------------------------------------------------------------
+
+
+def _merged_slashes_url(request: Request, path: str) -> str | None:
+    """Port of ``merge_slashes`` in legacy's Werkzeug URL map.
+
+    For a PATH with doubled slashes, such as /admin//dashboard, Werkzeug merges
+    the slashes. When the merged path has a route, it redirects there: this
+    returns that URL, which Werkzeug builds from the Host header, as in legacy.
+    Otherwise it returns None.
+    """
+    merged = re.sub("/{2,}", "/", path)
+    if merged == path or not any(
+        route.path_regex.match(merged)
+        for route in router.routes
+        if route.endpoint is not admin_unknown_path
+    ):
+        return None
+    scheme = request.scope["scheme"]
+    host = get_host(scheme, request.headers.get("host"), request.scope.get("server"))
+    adapter = Map().bind(host, request.scope.get("root_path", ""), url_scheme=scheme)
+    # The path quoted as in MapAdapter.match, the query string decoded as
+    # Werkzeug decodes QUERY_STRING.
+    return adapter.make_redirect_url(
+        quote(merged, safe="!$&'()*+,/:;=@"),
+        request.scope["query_string"].decode("utf-8", "replace"),
+    )
+
+
+# Keep this route last: it matches every path under /admin/, so the routes
+# above it must be tried first.
+@router.api_route("/admin/{path:path}", methods=ANY_METHOD)
+def admin_unknown_path(request: Request, path: str, db=Depends(get_db)):
+    """Port of legacy's answer for a path under /admin/ that no route has.
+
+    A path with doubled slashes that has a route once they are merged is
+    redirected there (308), with Werkzeug's own page. Every other path gets
+    legacy's 404, also a known path with a trailing slash, such as
+    /admin/dashboard/. Without this route, the new stack would answer with the
+    API's JSON 404, and would redirect a trailing slash to the path without it.
+    """
+    url = _merged_slashes_url(request, f"/admin/{path}")
+    if url is not None:
+        return werkzeug_response(RequestRedirect(url))
+    return html_error(request, db, 404)

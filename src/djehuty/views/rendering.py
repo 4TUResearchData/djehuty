@@ -25,6 +25,7 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader
 from werkzeug.exceptions import HTTPException, UnsupportedMediaType
 from werkzeug.http import dump_cookie, parse_cookie
+from werkzeug.urls import iri_to_uri
 from werkzeug.wrappers import Request as WerkzeugRequest
 
 from djehuty.api.dependencies import get_db
@@ -307,16 +308,21 @@ def get_data(request: Request) -> bytes:
     return anyio.from_thread.run(request.body)
 
 
-def _werkzeug_error(error: HTTPException) -> ViewError:
-    """Werkzeug's own error page for ERROR, as legacy's dispatcher sends and logs it."""
+def werkzeug_response(error: HTTPException) -> Response:
+    """Werkzeug's own answer for ERROR, as legacy's dispatcher logs and sends it."""
     _log.error("Unknown error in dispatch_request: %s", error)
-    return ViewError(
-        Response(
-            content=error.get_body(),
-            status_code=error.code or 500,
-            headers=dict(error.get_headers()),
-        )
-    )
+    answer = error.get_response()
+    headers = dict(answer.headers)
+    if "Location" in headers:
+        # Werkzeug quotes the URL only when it sends the answer
+        # (Response.get_wsgi_headers), so the log line keeps it as it was.
+        headers["Location"] = iri_to_uri(headers["Location"])
+    return Response(content=answer.get_data(), status_code=answer.status_code, headers=headers)
+
+
+def _werkzeug_error(error: HTTPException) -> ViewError:
+    """``werkzeug_response`` as an exception, for the helpers below to raise."""
+    return ViewError(werkzeug_response(error))
 
 
 def get_json(request: Request):

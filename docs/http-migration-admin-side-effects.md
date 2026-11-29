@@ -24,7 +24,23 @@ removed.
   route lists and answers everything else with its own `405`, so the port
   lists every standard method and lets the handler decide, like legacy.
   (Legacy also answers `CONNECT` and made-up method names; the port gives
-  `405` for those.)
+  `405` for those, also on the unknown paths below.)
+- **Unknown paths.** For a path under `/admin/` that no route has, legacy
+  shows its 404 page, or sends `{"message": "This resource does not exist."}`
+  to a client that does not ask for HTML. That includes a known path with a
+  trailing slash, such as `/admin/dashboard/`. FastAPI would send the API's
+  JSON 404 instead, and would redirect a trailing slash to the path without
+  it (`307`). So the admin router ends with a route that takes every other
+  path under `/admin/` and gives legacy's 404. (Legacy first looks for a
+  static page configured for that path; the port does not.)
+- **Doubled slashes.** Legacy's URL map merges doubled slashes. When the
+  merged path has a route, as for `/admin//dashboard`, legacy redirects there
+  with a `308`, for every method and before it looks at the session. The
+  `Location` is an absolute URL built from the `Host` header, with the query
+  string kept, and the body is Werkzeug's redirect page. Legacy logs it as
+  `Unknown error in dispatch_request`. The route for unknown paths does the
+  same, and lets Werkzeug build the URL. A path that still has no route, such
+  as `/admin//no-such-page`, gets the 404.
 
 ## Routes that only read
 
