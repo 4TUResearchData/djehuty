@@ -9,7 +9,6 @@ import os
 import signal
 import sys
 
-import djehuty.backup.ui as backup_ui
 import djehuty.schema.cli as migrate_cli
 import djehuty.web.ui as web_ui
 
@@ -39,14 +38,6 @@ Available subcommands and options:
 
     --config-file=ARG    -c Load configuration from a file.
     --to=ARG             -t Target migration id (default: head).
-
-  backup:
-    --help               -h Show a help message.
-    --stats-auth=ARG     -a Username/password for the statistics endpoint.
-    --token=ARG          -t The API token to use.
-    --account-id=ARG     -i The account ID to backup.
-    --api-url            -u The base URL for accessing the API. Defaults to
-                            'https://api.figshare.com'.
 
   web:
     --help               -h Show a help message.
@@ -100,18 +91,10 @@ def main_inner():
     ## COMMAND-LINE ARGUMENTS
     ## ------------------------------------------------------------------------
     parser = argparse.ArgumentParser(
-        usage="\n  %(prog)s [backup|migrate|web] ...", prog="djehuty", add_help=False
+        usage="\n  %(prog)s [migrate|web] ...", prog="djehuty", add_help=False
     )
 
     subparsers = parser.add_subparsers(dest="command", help="sub-command help")
-
-    ### BACKUP SUBCOMMAND
-    ### -----------------------------------------------------------------------
-    backup_parser = subparsers.add_parser("backup", help="Options for the 'backup' subcommand.")
-    backup_parser.add_argument("--token", "-t", type=str, default="")
-    backup_parser.add_argument("--stats-auth", "-a", type=str, default="")
-    backup_parser.add_argument("--account-id", "-i", type=str, default=None)
-    backup_parser.add_argument("--api-url", "-u", type=str, default=None)
 
     ### MIGRATE SUBCOMMAND
     ### -----------------------------------------------------------------------
@@ -155,14 +138,7 @@ def main_inner():
     if args.version:
         show_version()
 
-    if args.command == "backup":
-        if "" in (args.token, args.stats_auth):
-            print("The 'backup' command requires multiple arguments.")
-            print("Try --help for usage options.")
-        else:
-            backup_ui.main(args.token, args.stats_auth, args.account_id, args.api_url)
-
-    elif args.command == "migrate":
+    if args.command == "migrate":
         sys.exit(migrate_cli.main(args.action, config_file=args.config_file, target=args.to))
 
     elif args.command == "web":

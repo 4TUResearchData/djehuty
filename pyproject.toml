@@ -46,7 +46,6 @@ djehuty = "djehuty.ui:main"
 # Ship all bundled resources
 [tool.setuptools.package-data]
 "djehuty.web"    = ["resources/**"]
-"djehuty.backup" = ["resources/**"]
 "djehuty.schema" = ["migrations/**"]
 
 [dependency-groups]
@@ -85,9 +84,6 @@ source = [
 [tool.coverage.report]
 show_missing = true
 skip_empty = true
-omit = [
-    "src/djehuty/backup/*",
-]
 
 [tool.coverage.html]
 directory = "coverage-html"
