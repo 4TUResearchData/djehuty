@@ -185,6 +185,27 @@ def test_cookie_token_reads_only_the_cookie(legacy, headers, expected):
     assert rendering.cookie_token(request) == expected == legacy.token_from_cookie(old)
 
 
+@pytest.mark.parametrize(
+    "headers, expected",
+    [
+        ([(b"cookie", b"djehuty_session=abc")], "abc"),
+        ([(b"cookie", b"djehuty_session=FIRST; djehuty_session=SECOND")], "FIRST"),
+        ([(b"cookie", b"djehuty_session=abc"), (b"authorization", b"token def")], "abc"),
+        ([(b"authorization", b"token abc")], "abc"),
+        ([(b"authorization", b"abc")], "abc"),
+        ([(b"cookie", b'djehuty_session="token abc"')], "abc"),
+        ([], None),
+    ],
+)
+def test_token_from_request(legacy, headers, expected):
+    request = Request(
+        {"type": "http", "method": "GET", "path": "/", "query_string": b"", "headers": headers}
+    )
+    environ_headers = {name.decode().title(): value.decode() for name, value in headers}
+    old = WerkzeugRequest(EnvironBuilder(headers=environ_headers).get_environ())
+    assert rendering.token_from_request(request) == expected == legacy.token_from_request(old)
+
+
 class _FirstIsAdminDB(_FakeDB):
     """Only the token "FIRST" belongs to an account, an administrator."""
 

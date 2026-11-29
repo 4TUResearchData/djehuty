@@ -27,7 +27,7 @@ from werkzeug.exceptions import HTTPException, UnsupportedMediaType
 from werkzeug.http import dump_cookie, parse_cookie
 from werkzeug.wrappers import Request as WerkzeugRequest
 
-from djehuty.api.dependencies import get_db, get_token
+from djehuty.api.dependencies import get_db
 from djehuty.utils.convenience import css_string
 from djehuty.web.config import config
 
@@ -86,6 +86,20 @@ def _cookie(request: Request, name: str) -> str | None:
 def cookie_token(request: Request) -> str | None:
     """Port of legacy ``token_from_cookie``: never reads the ``Authorization`` header."""
     return _cookie(request, "djehuty_session")
+
+
+def token_from_request(request: Request) -> str | None:
+    """Port of legacy ``token_from_request``.
+
+    The session cookie (its first value, as in ``cookie_token``), else the
+    ``Authorization`` header. A ``token `` prefix is removed from either.
+    """
+    token = cookie_token(request)
+    if token is None:
+        token = request.headers.get("Authorization")
+    if token is not None and token.startswith("token "):
+        token = token[6:]
+    return token
 
 
 def set_cookie(response: Response, key: str, value: str) -> None:
@@ -166,7 +180,7 @@ def build_page_context(request: Request, db) -> dict:
         may_review_institution=db.may_review_institution(token, account),
         may_review_integrity=db.may_review_integrity(token, account),
         may_review_quotas=db.may_review_quotas(token, account),
-        session_token=get_token(request),
+        session_token=token_from_request(request),
     )
     return context
 

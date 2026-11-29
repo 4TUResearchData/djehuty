@@ -113,6 +113,36 @@ def test_cookie_token_reads_only_the_cookie(headers, expected):
     assert rendering.cookie_token(_request(headers=headers)) == expected
 
 
+@pytest.mark.parametrize(
+    "headers, expected",
+    [
+        ([(b"cookie", b"djehuty_session=abc")], "abc"),
+        # Of two cookies with the same name, the first counts.
+        ([(b"cookie", b"djehuty_session=FIRST; djehuty_session=SECOND")], "FIRST"),
+        # The cookie counts before the header.
+        ([(b"cookie", b"djehuty_session=abc"), (b"authorization", b"token def")], "abc"),
+        ([(b"authorization", b"token abc")], "abc"),
+        ([(b"authorization", b"abc")], "abc"),
+        # The "token " prefix is also removed from the cookie.
+        ([(b"cookie", b'djehuty_session="token abc"')], "abc"),
+        ([], None),
+    ],
+)
+def test_token_from_request(headers, expected):
+    assert rendering.token_from_request(_request(headers=headers)) == expected
+
+
+def test_one_page_uses_one_session():
+    """With two session cookies, the privileges and session_token both come
+    from the first."""
+    cookie = b"djehuty_session=FIRST; djehuty_session=SECOND"
+    context = rendering.build_page_context(
+        _request(headers=[(b"cookie", cookie)]), _FirstIsAdminDB()
+    )
+    assert context["may_administer"] is True
+    assert context["session_token"] == "FIRST"
+
+
 def test_page_header_uses_the_first_cookie():
     """With two session cookies, the page shows the first one's account as
     logged in, with the admin link (on a non-admin page)."""
