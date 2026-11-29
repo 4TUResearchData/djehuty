@@ -90,34 +90,11 @@ directory = "coverage-html"
 
 [tool.ruff]
 line-length = 100
-# Paths already cleaned and enforced by ruff (extended per sub-issue).
-# `ruff check`/`ruff format` with no path args operate on these.
-include = [
-    "src/djehuty/utils/**/*.py",
-    "src/djehuty/web/config/**/*.py",
-    "src/djehuty/web/locks.py",
-    "src/djehuty/web/email_handler.py",
-    "src/djehuty/ui.py",
-    "src/djehuty/__init__.py",
-    "src/djehuty/route_groups.py",
-    "src/djehuty/application.py",
-    "src/djehuty/dispatch.py",
-    "src/djehuty/storage_seal.py",
-    "src/djehuty/api/**/*.py",
-    "src/djehuty/services/**/*.py",
-    "src/djehuty/views/**/*.py",
-    "tests/**/*.py",
-    "community/scripts/generate_ics.py",
-    "src/djehuty/web/cache.py",
-    "src/djehuty/web/cache_valkey.py",
-    "src/djehuty/web/s3.py",
-    "src/djehuty/web/zipfly.py",
-    "src/djehuty/web/xml_formatter.py",
-    "src/djehuty/web/formatter.py",
-    "src/djehuty/web/validator.py",
-    "src/djehuty/web/ui.py",
-    "src/djehuty/web/database.py",
-    "src/djehuty/schema/**/*.py"
+# Ruff lints every Python file except wsgi.py, which is left out of the
+# PEP 8 rollout (#66, #149). Python code blocks in .md files are formatted
+# too.
+extend-exclude = [
+    "src/djehuty/web/wsgi.py",
 ]
 
 [tool.ruff.lint]

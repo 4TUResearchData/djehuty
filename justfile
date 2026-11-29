@@ -161,12 +161,12 @@ test *args="":
         --screenshot=only-on-failure \
         --output=/app/test-results {{ args }}
 
-# Lint and check formatting of cleaned paths (scope set by [tool.ruff] include in pyproject.toml)
+# Lint and check formatting (all Python files except [tool.ruff] extend-exclude in pyproject.toml)
 lint:
     uv run --group lint ruff check
     uv run --group lint ruff format --check
 
-# Apply ruff format/fix (scope set by [tool.ruff] include in pyproject.toml)
+# Apply ruff format/fix (all Python files except [tool.ruff] extend-exclude in pyproject.toml)
 format:
     uv run --group lint ruff check --fix --exit-zero
     uv run --group lint ruff format

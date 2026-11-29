@@ -28,12 +28,17 @@ arguments. When invoking `djehuty web`, the following snippet handles it:
 
 ```python
 import djehuty.web.ui as web_ui
+
 ...
 if args.command == "web":
-    web_ui.main (args.config_file, True, 
-                 args.initialize, args,
-                 extract_transactions_from_log,
-                 args.apply_transactions)
+    web_ui.main(
+        args.config_file,
+        True,
+        args.initialize,
+        args,
+        extract_transactions_from_log,
+        args.apply_transactions,
+    )
 ```
 
 The entry-point for the `web` subcommand is found in
@@ -68,7 +73,7 @@ The mapping between URIs and their handler procedures can be found in the
 As an example, the `url_map` contains:
 
 ```python
-R("/", self.ui_home),
+R("/", self.ui_home)
 ```
 
 `self` is a reference to a `WebServer` instance, so we look for a procedure
