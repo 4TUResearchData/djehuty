@@ -119,7 +119,8 @@ include = [
     "src/djehuty/web/formatter.py",
     "src/djehuty/web/validator.py",
     "src/djehuty/web/ui.py",
-    "src/djehuty/web/database.py"
+    "src/djehuty/web/database.py",
+    "src/djehuty/schema/**/*.py"
 ]
 
 [tool.ruff.lint]
