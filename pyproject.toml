@@ -111,6 +111,7 @@ include = [
     "src/djehuty/services/**/*.py",
     "src/djehuty/views/**/*.py",
     "tests/**/*.py",
+    "community/scripts/generate_ics.py",
     "src/djehuty/web/cache.py",
     "src/djehuty/web/cache_valkey.py",
     "src/djehuty/web/s3.py",
