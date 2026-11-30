@@ -100,6 +100,7 @@ def publish_collection(
     validator.string_value(collection, "language", 0, 10, True, errors)
     validator.string_value(collection, "resource_doi", 0, 255, False, errors)
     validator.string_value(collection, "resource_title", 0, 255, False, errors)
+    validator.both_or_neither(collection, "resource_title", "resource_doi", errors)
 
     authors = db.authors(item_uri=collection["uri"], item_type="collection")
     if not authors:

@@ -392,6 +392,26 @@ def string_value(
     return conv.encode_html(value)
 
 
+def both_or_neither(record, first, second, error_list=None):
+    """Report the empty field when only one of FIRST and SECOND has a value."""
+
+    has_first = bool(conv.value_or_none(record, first))
+    has_second = bool(conv.value_or_none(record, second))
+    if has_first == has_second:
+        return True
+
+    missing = second if has_first else first
+    raise_or_return_error(
+        error_list,
+        MissingRequiredFieldError(
+            field_name=missing,
+            message=f"Please fill in both '{first}' and '{second}', or neither.",
+            code="MissingRequiredField",
+        ),
+    )
+    return False
+
+
 def url_value(record, field_name, required=False, error_list=None):
     """Validation procedure for URL values."""
 
