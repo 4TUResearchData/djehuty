@@ -1,6 +1,6 @@
 """Version numbers for published datasets and collections.
 
-A number is handed out once per container and never again, retracted versions included.
+A number is handed out once per container.
 """
 
 

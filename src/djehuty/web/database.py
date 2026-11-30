@@ -325,7 +325,7 @@ class SparqlInterface:
         return self.__run_query(query)
 
     def highest_version(self, container_uuid):
-        """Highest version number ever given in the container, retracted versions included."""
+        """Highest version number ever given in the container."""
         query = self.__query_from_template(
             "container_highest_version", {"container_uuid": container_uuid}
         )
