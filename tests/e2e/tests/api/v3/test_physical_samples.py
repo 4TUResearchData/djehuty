@@ -122,6 +122,65 @@ class TestV3PhysicalSampleCreators:
         listed = page.request.get(f"/v3/physical-samples/{container_uuid}/creators").json()
         assert any(c.get("full_name") == "Ada Lovelace" for c in listed)
 
+    def test_adding_the_same_creator_twice_lists_it_once(self, draft_physical_sample):
+        page, container_uuid = draft_physical_sample
+        creators_url = f"/v3/physical-samples/{container_uuid}/creators"
+        page.request.post(
+            creators_url, data={"authors": [{"first_name": "Ada", "last_name": "Lovelace"}]}
+        )
+        author_uuid = page.request.get(creators_url).json()[-1]["uuid"]
+
+        response = page.request.post(creators_url, data={"authors": [{"uuid": author_uuid}]})
+        assert response.status == 204
+        listed = [c["uuid"] for c in page.request.get(creators_url).json()]
+        assert listed.count(author_uuid) == 1
+
+    def test_new_creator_with_an_active_authors_orcid_reuses_them(
+        self, draft_physical_sample, draft_dataset
+    ):
+        page, container_uuid = draft_physical_sample
+        _, dataset_uuid = draft_dataset
+        active_author = page.request.get(f"/v2/account/articles/{dataset_uuid}/authors").json()[0]
+        assert active_author.get("is_active") is True
+        assert active_author["orcid_id"]
+
+        creators_url = f"/v3/physical-samples/{container_uuid}/creators"
+        new_author = {
+            "first_name": "Other",
+            "last_name": "Name",
+            "orcid_id": active_author["orcid_id"],
+        }
+        for _ in range(2):
+            response = page.request.post(creators_url, data={"authors": [new_author]})
+            assert response.status == 204
+
+        listed = [c["uuid"] for c in page.request.get(creators_url).json()]
+        assert listed.count(active_author["uuid"]) == 1
+
+    def test_editor_adding_the_same_author_twice_lists_it_once(self, draft_physical_sample):
+        """The editor's add_author, called on a suggestion click."""
+        page, container_uuid = draft_physical_sample
+        creators_url = f"/v3/physical-samples/{container_uuid}/creators"
+        page.request.post(
+            creators_url, data={"authors": [{"first_name": "Ada", "last_name": "Lovelace"}]}
+        )
+        author_uuid = page.request.get(creators_url).json()[-1]["uuid"]
+
+        page.goto(f"/my/physical-samples/{container_uuid}/edit")
+        page.wait_for_function("typeof add_author === 'function'")
+        for _ in range(2):
+            with page.expect_response(
+                lambda r: r.url.endswith(creators_url) and r.request.method == "POST"
+            ) as posted:
+                page.evaluate(
+                    "([author, sample]) => add_author(author, sample)",
+                    [author_uuid, container_uuid],
+                )
+            assert posted.value.status == 204
+
+        listed = [c["uuid"] for c in page.request.get(creators_url).json()]
+        assert listed.count(author_uuid) == 1
+
     def test_add_creators_expects_list_or_object(self, draft_physical_sample):
         page, container_uuid = draft_physical_sample
         response = page.request.post(
