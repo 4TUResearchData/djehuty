@@ -252,7 +252,7 @@ class TestInitialFileShape:
     def test_contains_expected_enum_types(self, real_migrations_dir):
         graph = Graph()
         graph.parse(str(real_migrations_dir / "0001_initial.ttl"), format="turtle")
-        # 5 review states, 6 log-entry types (from insert_static_triplets).
+        # 5 review states, 6 log-entry types (seeded by 0001_initial.ttl).
         assert len(list(graph.subjects(RDF.type, DJHT.ReviewType))) == 5
         assert len(list(graph.subjects(RDF.type, DJHT.LogEntryType))) == 6
 

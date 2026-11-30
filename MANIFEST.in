@@ -2,4 +2,3 @@ include etc/djehuty.service
 include etc/djehuty/djehuty-example-config.xml
 recursive-include src *.py
 recursive-include src/djehuty/web/resources *.txt *.html *.css *.eot *.svg *.ttf *.woff *.woff2 *.js *.sparql *.jpg *.png *.ico
-recursive-include src/djehuty/backup/resources *.json
