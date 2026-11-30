@@ -3737,7 +3737,7 @@ class WebServer:
                     lambda creator: URIRef (uuid_to_uri (creator["uuid"], "author")),
                     existing_creators))
 
-                creators = existing_creators + new_creators
+                creators = list (dict.fromkeys (existing_creators + new_creators))
                 if self.db.update_item_list (item["sample_uuid"], account_uuid, creators, "creators"):
                     return self.respond_204 ()
 
