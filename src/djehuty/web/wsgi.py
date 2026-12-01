@@ -10064,6 +10064,7 @@ class WebServer:
         validator.string_value  (collection, "language",       0, 10,    True, errors)
         validator.string_value  (collection, "resource_doi",   0, 255,   False, errors)
         validator.string_value  (collection, "resource_title", 0, 255,   False, errors)
+        validator.required_with (collection, "resource_doi", "resource_title", errors)
 
         authors = self.db.authors (item_uri  = collection["uri"],
                                    item_type = "collection")
@@ -10204,6 +10205,7 @@ class WebServer:
                     "field_name": "categories",
                     "message": "Please specify at least one category."})
 
+            validator.required_with (record, "resource_doi", "resource_title", errors)
             resource_doi = normalize_doi (validator.string_value (record, "resource_doi", 0, 255, False))
             if not validator.is_valid_doi (resource_doi):
                 errors.append ({

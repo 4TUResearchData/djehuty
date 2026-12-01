@@ -392,6 +392,23 @@ def string_value(
     return conv.encode_html(value)
 
 
+def required_with(record, field_name, required_field, error_list=None):
+    """Report REQUIRED_FIELD when FIELD_NAME has a value and REQUIRED_FIELD is empty."""
+
+    if not conv.value_or_none(record, field_name) or conv.value_or_none(record, required_field):
+        return True
+
+    raise_or_return_error(
+        error_list,
+        MissingRequiredFieldError(
+            field_name=required_field,
+            message=f"Please fill in '{required_field}' when '{field_name}' is filled in.",
+            code="MissingRequiredField",
+        ),
+    )
+    return False
+
+
 def url_value(record, field_name, required=False, error_list=None):
     """Validation procedure for URL values."""
 
