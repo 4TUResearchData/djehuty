@@ -8,6 +8,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        git \
        libxmlsec1-dev \
+       libvips42 \
        pkg-config \
        curl \
     && apt-get clean \
