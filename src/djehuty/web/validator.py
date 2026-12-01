@@ -392,20 +392,17 @@ def string_value(
     return conv.encode_html(value)
 
 
-def both_or_neither(record, first, second, error_list=None):
-    """Report the empty field when only one of FIRST and SECOND has a value."""
+def required_with(record, field_name, required_field, error_list=None):
+    """Report REQUIRED_FIELD when FIELD_NAME has a value and REQUIRED_FIELD is empty."""
 
-    has_first = bool(conv.value_or_none(record, first))
-    has_second = bool(conv.value_or_none(record, second))
-    if has_first == has_second:
+    if not conv.value_or_none(record, field_name) or conv.value_or_none(record, required_field):
         return True
 
-    missing = second if has_first else first
     raise_or_return_error(
         error_list,
         MissingRequiredFieldError(
-            field_name=missing,
-            message=f"Please fill in both '{first}' and '{second}', or neither.",
+            field_name=required_field,
+            message=f"Please fill in '{required_field}' when '{field_name}' is filled in.",
             code="MissingRequiredField",
         ),
     )

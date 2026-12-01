@@ -419,9 +419,9 @@ table#files tbody tr td:nth-child(3) { width: 15px; text-align: right; }
 </table>
 <h3 class="corporate-identity-h3">Linked resource &amp; references</h3>
 <p>If the dataset is published as part of a scientific paper, add its title and DOI here.</p>
-<label for="resource_title">Resource title</label><div class="fas fa-question-circle help-icon"><span class="help-text">Please add the title of the peer-reviewed article/paper or research you want to link back to. This will appear on the public page as the link title. If you add the Resource title, you will need to complete the Resource DOI field.</span></div>
+<label for="resource_title">Resource title</label><div class="fas fa-question-circle help-icon"><span class="help-text">Please add the title of the peer-reviewed article/paper or research you want to link back to. This will appear on the public page as the link title, once a Resource DOI is added. You can add the title now and the DOI later.</span></div>
 <input type="text" id="resource_title" name="resource_title" value="{{article["resource_title"] | default("", True)}}" />
-<label for="resource_doi">Resource DOI</label><div class="fas fa-question-circle help-icon"><span class="help-text">Please add the DOI of the peer-reviewed article/paper or research you want to link back to. This is the link destination for the Resource title. If you add the Resource DOI, you will need to complete the Resource title field.</span></div>
+<label for="resource_doi">Resource DOI</label><div class="fas fa-question-circle help-icon"><span class="help-text">Please add the DOI of the peer-reviewed article/paper or research you want to link back to. This is the link destination for the Resource title. If you add a Resource DOI, you must also add a Resource title.</span></div>
 <input type="text" id="resource_doi" name="resource_doi" value="{{article["resource_doi"] | default("", True)}}" />
 <p>Add any other relevant URLs or DOIs below.</p>
 <label for="references">References</label><div class="fas fa-question-circle help-icon"><span class="help-text">Add references (links) to any relevant content or external sources that help describe the resource. All links must be full, valid URLs or DOIs in order to function, eg: https://doi.org/10.4233/uuid:35022242-b3ba-48d9-b3f6-c6ab20b8cc19. Hit return to enter new references.</span></div>

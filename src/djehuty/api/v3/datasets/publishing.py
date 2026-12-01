@@ -175,7 +175,7 @@ def _submit_for_review(db, body, dataset, account_uuid):
                 }
             )
 
-        validator.both_or_neither(body, "resource_title", "resource_doi", errors)
+        validator.required_with(body, "resource_doi", "resource_title", errors)
         resource_doi = normalize_doi(validator.string_value(body, "resource_doi", 0, 255, False))
         if not validator.is_valid_doi(resource_doi):
             errors.append(
