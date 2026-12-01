@@ -1,31 +1,10 @@
 [
   {
-    "objectID": "about.html",
-    "href": "about.html",
-    "title": "About",
+    "objectID": "calendar/index.html",
+    "href": "calendar/index.html",
+    "title": "Calendar",
     "section": "",
-    "text": "The djehuty community brings together users, contributors, developers, research data professionals, and everyone interested in the future of the djehuty platform.\nOur goal is to create an open space for collaboration, knowledge sharing, and discussion around djehuty’s development and use. Through community meetings, discussions, proposals, and shared experiences, we work together to improve the platform and support the research data community."
-  },
-  {
-    "objectID": "about.html#how-we-work-together",
-    "href": "about.html#how-we-work-together",
-    "title": "About",
-    "section": "How we work together",
-    "text": "How we work together\n\nMeet. Once a month we hold an open online Community Hour to discuss recent developments, upcoming work, and your topics. Dates are in the calendar.\nDiscuss. Ideas, questions and proposals live in the GitHub discussions.\nContribute. Whether you report an issue, improve documentation, or write code, there is a place for you. See ways to contribute."
-  },
-  {
-    "objectID": "about.html#code-of-conduct",
-    "href": "about.html#code-of-conduct",
-    "title": "About",
-    "section": "Code of Conduct",
-    "text": "Code of Conduct\nIn our communication we adhere to the Code of Conduct."
-  },
-  {
-    "objectID": "about.html#community-resources",
-    "href": "about.html#community-resources",
-    "title": "About",
-    "section": "Community resources",
-    "text": "Community resources\n\ndjehuty GitHub repository\nDocumentation\nDiscussions\nIssue tracker\nRelease roadmap\nCommunity repository\nCommunity Hour meeting notes"
+    "text": "Want every Community Hour in your own calendar automatically? Subscribe to the meeting feed instead of adding each event one by one.\n\n\n\n\n\n\n   \n    \n    \n      Order By\n      Default\n      \n        Title\n      \n      \n        Description\n      \n      \n        Date - Oldest\n      \n      \n        Date - Newest\n      \n      \n        time\n      \n    \n  \n    \n      \n      \n    \n\n\n\n\n\n\nTitle\n\n\n\nDescription\n\n\n\nDate\n\n\n\ntime\n\n\n\n\n\n\n\n\ndjehuty Community Hour\n\n\nLatest developments and open discussion.\n\n\nJan 27, 2027\n\n\n15:00 CET\n\n\n\n\n\n\ndjehuty Community Hour\n\n\nLatest developments and open discussion.\n\n\nFeb 24, 2027\n\n\n15:00 CET\n\n\n\n\n\n\ndjehuty Community Hour\n\n\nLatest developments and open discussion.\n\n\nMar 31, 2027\n\n\n15:00 CEST\n\n\n\n\n\n\nNo matching items"
   },
   {
     "objectID": "community-hour/index.html",
@@ -126,11 +105,32 @@
     "text": "Our ground rules\nIn all our communication we follow the djehuty Code of Conduct."
   },
   {
-    "objectID": "calendar/index.html",
-    "href": "calendar/index.html",
-    "title": "Calendar",
+    "objectID": "about.html",
+    "href": "about.html",
+    "title": "About",
     "section": "",
-    "text": "Want every Community Hour in your own calendar automatically? Subscribe to the meeting feed instead of adding each event one by one.\n\n\n\n\n\n\n   \n    \n    \n      Order By\n      Default\n      \n        Title\n      \n      \n        Description\n      \n      \n        Date - Oldest\n      \n      \n        Date - Newest\n      \n      \n        time\n      \n    \n  \n    \n      \n      \n    \n\n\n\n\n\n\nTitle\n\n\n\nDescription\n\n\n\nDate\n\n\n\ntime\n\n\n\n\n\n\n\n\ndjehuty Community Hour\n\n\nLatest developments and open discussion.\n\n\nJan 27, 2027\n\n\n15:00 CET\n\n\n\n\n\n\ndjehuty Community Hour\n\n\nLatest developments and open discussion.\n\n\nFeb 24, 2027\n\n\n15:00 CET\n\n\n\n\n\n\ndjehuty Community Hour\n\n\nLatest developments and open discussion.\n\n\nMar 31, 2027\n\n\n15:00 CEST\n\n\n\n\n\n\nNo matching items"
+    "text": "The djehuty community brings together users, contributors, developers, research data professionals, and everyone interested in the future of the djehuty platform.\nOur goal is to create an open space for collaboration, knowledge sharing, and discussion around djehuty’s development and use. Through community meetings, discussions, proposals, and shared experiences, we work together to improve the platform and support the research data community."
+  },
+  {
+    "objectID": "about.html#how-we-work-together",
+    "href": "about.html#how-we-work-together",
+    "title": "About",
+    "section": "How we work together",
+    "text": "How we work together\n\nMeet. Once a month we hold an open online Community Hour to discuss recent developments, upcoming work, and your topics. Dates are in the calendar.\nDiscuss. Ideas, questions and proposals live in the GitHub discussions.\nContribute. Whether you report an issue, improve documentation, or write code, there is a place for you. See ways to contribute."
+  },
+  {
+    "objectID": "about.html#code-of-conduct",
+    "href": "about.html#code-of-conduct",
+    "title": "About",
+    "section": "Code of Conduct",
+    "text": "Code of Conduct\nIn our communication we adhere to the Code of Conduct."
+  },
+  {
+    "objectID": "about.html#community-resources",
+    "href": "about.html#community-resources",
+    "title": "About",
+    "section": "Community resources",
+    "text": "Community resources\n\ndjehuty GitHub repository\nDocumentation\nDiscussions\nIssue tracker\nRelease roadmap\nCommunity repository\nCommunity Hour meeting notes"
   },
   {
     "objectID": "index.html",
