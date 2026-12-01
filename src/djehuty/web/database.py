@@ -50,8 +50,6 @@ class RetractPlan(TypedDict):
 
     selected: list[dict]
     remaining: list[dict]
-    latest: dict
-    retracts_latest: bool
 
 
 class SparqlInterface:
@@ -3336,9 +3334,8 @@ class SparqlInterface:
     ) -> RetractPlan:
         """Works out what retracting VERSION_UUIDS (all versions when None) would do.
 
-        Returns a RetractPlan with the versions to retract ('selected'), the
-        ones that stay published ('remaining'), the current 'latest' version
-        and whether the latest version is retracted ('retracts_latest').
+        Returns a RetractPlan with the versions to retract ('selected') and
+        the ones that stay published ('remaining').
         Versions are the rows of 'dataset_versions', oldest first."""
 
         container_uri = rdf.uuid_to_uri(container_uuid, "container")
@@ -3353,7 +3350,6 @@ class SparqlInterface:
             )
 
         versions = sorted(versions, key=lambda version: version["version"])
-        latest = versions[-1]
         known_uuids = {version["uuid"] for version in versions}
 
         # If not provided we select all UUIDs, an empty selection is refused
@@ -3366,25 +3362,9 @@ class SparqlInterface:
                 "UnknownVersion", "The selection contains a version that is not published."
             )
 
-        retracts_latest = latest["uuid"] in selected_uuids
-
-        # If we are retracting a latest published version, make sure there is no draft
-        if retracts_latest:
-            existing_draft = self.datasets(
-                container_uuid=container_uuid, is_published=False, use_cache=False, limit=1
-            )
-            if existing_draft:
-                raise RetractRefused(
-                    "DraftExists",
-                    "The dataset already has a draft. Retracting the latest "
-                    "version needs that draft slot to be free.",
-                )
-
         return {
             "selected": [version for version in versions if version["uuid"] in selected_uuids],
             "remaining": [version for version in versions if version["uuid"] not in selected_uuids],
-            "latest": latest,
-            "retracts_latest": retracts_latest,
         }
 
     def __retract_uri_list(self, versions: list[dict]) -> str:
@@ -3401,9 +3381,9 @@ class SparqlInterface:
         return False
 
     def __retract_flip_published(self, container_uri: str, plan: RetractPlan) -> bool:
-        """STEP 3 — flip is_active / is_public / is_latest 1 -> 0 on the selected versions."""
+        """STEP 1 — flip is_active / is_public / is_latest 1 -> 0 on the selected versions."""
         return self.__retract_query(
-            "3 (flip published)",
+            "1 (flip published)",
             "admin_retract_flip_published",
             {
                 "container_uri": container_uri,
@@ -3412,16 +3392,16 @@ class SparqlInterface:
         )
 
     def __retract_move_versions(self, container_uri: str, plan: RetractPlan) -> bool:
-        """STEP 4 — rebuild published_versions / retracted_versions and move the latest pointer."""
+        """STEP 2 — rebuild published_versions / retracted_versions and move the latest pointer."""
         remaining = plan["remaining"]
 
         if not self.__rebuild_version_lists(container_uri, plan["selected"], remaining):
-            self.log.error("Admin retract failed at STEP 4a (rebuild version lists).")
+            self.log.error("Admin retract failed at STEP 2a (rebuild version lists).")
             return False
 
         # If a crash occurs here the latest pointer is stale, re-run the same retract to fix it
         if remaining and not self.__retract_query(
-            "4b (set latest)",
+            "2b (set latest)",
             "admin_retract_set_latest",
             {
                 "container_uri": container_uri,
@@ -3433,7 +3413,7 @@ class SparqlInterface:
         return True
 
     def __retract_delete_reviews(self, plan: RetractPlan) -> bool:
-        """STEP 5 — find any Review attached to the selected versions and delete it."""
+        """STEP 3 — find any Review attached to the selected versions and delete it."""
         find_review_query = self.__query_from_template(
             "retract/admin_retract_find_review",
             {"dataset_uris": self.__retract_uri_list(plan["selected"])},
@@ -3447,7 +3427,7 @@ class SparqlInterface:
                 continue
             self.log.info("Admin retract: deleting review %s", review_uri)
             if not self.__retract_query(
-                f"5b (delete review {review_uri})",
+                f"3b (delete review {review_uri})",
                 "admin_retract_delete_review",
                 {"review_uri": review_uri},
             ):
@@ -3455,41 +3435,12 @@ class SparqlInterface:
 
         return True
 
-    def __retract_create_draft(self, container_uuid: str, plan: RetractPlan) -> bool:
-        """STEP 1 — when the latest version is retracted, give the owner a new draft copied from it.
-
-        Runs before anything is changed, so a failure here leaves the dataset untouched."""
-        if not plan["retracts_latest"]:
-            return True
-
-        try:
-            source = self.datasets(
-                container_uuid=container_uuid,
-                dataset_uuid=plan["latest"]["uuid"],
-                is_published=None,
-                is_latest=None,
-                use_cache=False,
-                limit=1,
-            )[0]
-        except (IndexError, TypeError):
-            self.log.error("Admin retract failed at STEP 1 (find the version to copy).")
-            return False
-
-        draft_uuid = self.create_draft_from_record(
-            source, container_uuid, conv.value_or_none(source, "account_uuid")
-        )
-        if draft_uuid is None:
-            self.log.error("Admin retract failed at STEP 1 (create draft).")
-            return False
-
-        return True
-
     def __retract_strip_metadata(self, container_uri: str, plan: RetractPlan) -> bool:
-        """STEP 7 — strip published_date and posted_date from the selected versions,
+        """STEP 4 — strip published_date and posted_date from the selected versions,
         first_online_date when nothing stays published.
         The published date is kept as retracted_published_date, next to retracted_date."""
         return self.__retract_query(
-            "7 (strip metadata)",
+            "4 (strip metadata)",
             "admin_retract_strip_publish_metadata",
             {
                 "container_uri": container_uri,
@@ -3502,7 +3453,7 @@ class SparqlInterface:
     def __retract_invalidate_caches(
         self, container_uuid: str, owner_account_uuid: str | None
     ) -> None:
-        """STEP 9 — cache invalidation. Covers container, account (if known)
+        """STEP 5 — cache invalidation. Covers container, account (if known)
         the global datasets prefix and the reviews list."""
         self.cache.invalidate_by_prefix(container_uuid)
         if owner_account_uuid:
@@ -3520,8 +3471,7 @@ class SparqlInterface:
         """Admin procedure to retract published versions of a dataset.
 
         Retracts every published version when VERSION_UUIDS is None, otherwise
-        only those. When the latest version is retracted the owner gets a new
-        draft copied from it. The retracted version stays retracted.
+        only those. No draft is created.
 
         Raises RetractRefused when nothing was changed because the request is
         not allowed.  Returns True on success, False when a mutation failed."""
@@ -3536,11 +3486,9 @@ class SparqlInterface:
         plan = self.plan_retract(container_uuid, version_uuids)
         container_uri = rdf.uuid_to_uri(container_uuid, "container")
 
-        # The draft goes first so a failure never leaves a retract without one.
-        # A crash after it is fixed by hand from the STEP log.
+        # A crash part-way is fixed by hand from the STEP log.
         if not (
-            self.__retract_create_draft(container_uuid, plan)
-            and self.__retract_flip_published(container_uri, plan)
+            self.__retract_flip_published(container_uri, plan)
             and self.__retract_move_versions(container_uri, plan)
             and self.__retract_delete_reviews(plan)
             and self.__retract_strip_metadata(container_uri, plan)

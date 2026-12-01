@@ -6,6 +6,7 @@ import tempfile
 import pytest
 from rdflib import RDF, XSD, Graph, Literal, URIRef
 
+from djehuty.services import versioning
 from djehuty.utils import rdf
 from djehuty.web.config import config
 from djehuty.web.database import RetractRefused, SparqlInterface
@@ -124,22 +125,6 @@ def _draft_of(db, container=CONTAINER):
     return str(rows[0].draft) if rows else None
 
 
-def _assert_fresh_draft_copy(db, source_uuid):
-    """A new record, copied from SOURCE_UUID, has no version or DOI and is an active draft."""
-    draft = _draft_of(db)
-    assert draft is not None
-    assert draft != str(_dataset_uri(source_uuid))
-    draft_uri = URIRef(draft)
-    title = f'"Version {VERSIONS.index(source_uuid) + 1}"^^<{XSD.string}>'
-    assert _has(db, draft_uri, "title", title)
-    for predicate in ("version", "doi", "posted_date", "published_date", "retracted_date"):
-        assert not _has(db, draft_uri, predicate), predicate
-    on = 'FILTER (STR(?v) IN ("1", "true"))'
-    assert _ask(db, f"<{draft_uri}> <{DJHT['is_active']}> ?v . {on}")
-    assert not _ask(db, f"<{draft_uri}> <{DJHT['is_public']}> ?v . {on}")
-    assert not _flag_is_set(db, source_uuid, "is_active")
-
-
 def _flag_is_set(db, uuid, flag):
     return _has(db, _dataset_uri(uuid), flag, f'"1"^^<{BOOLEAN}>')
 
@@ -178,29 +163,24 @@ class TestRetractAllVersions:
         assert db.cache.cached_value("reviews", "stale") is None
 
     def test_every_version_goes_offline(self, retracted):
-        """No version stays public or latest, and only the draft is active."""
+        """No version stays public, latest or active."""
         for uuid in VERSIONS:
             for flag in ("is_public", "is_latest"):
                 assert not _flag_is_set(retracted, uuid, flag), f"{uuid} still {flag}"
-        for uuid in VERSIONS[:-1]:
+        for uuid in VERSIONS:
             assert not _flag_is_set(retracted, uuid, "is_active")
 
     def test_every_version_is_marked_inactive(self, retracted):
-        """Versions other than the draft are explicitly inactive."""
-        for uuid in VERSIONS[:-1]:
+        """Every version is explicitly inactive."""
+        for uuid in VERSIONS:
             assert _has(retracted, _dataset_uri(uuid), "is_active", f'"0"^^<{BOOLEAN}>')
 
-    def test_latest_version_is_copied_to_a_new_draft(self, retracted):
-        """The newest version stays retracted, the owner gets a new record as draft."""
-        _assert_fresh_draft_copy(retracted, VERSIONS[-1])
+    def test_no_draft_is_created(self, retracted):
+        assert _draft_of(retracted) is None
 
     def test_retracted_versions_keep_their_version_number(self, retracted):
         """Numbers stay on the retracted records so they are never handed out again."""
-        assert retracted.highest_version(str(_container_uri(CONTAINER))) == len(VERSIONS)
-
-    def test_retracted_versions_are_not_the_draft(self, retracted):
-        for uuid in VERSIONS:
-            assert _draft_of(retracted) != str(_dataset_uri(uuid))
+        assert retracted.highest_version(CONTAINER) == len(VERSIONS)
 
     def test_versions_move_to_retracted(self, retracted):
         """The published list becomes the retracted list."""
@@ -253,7 +233,7 @@ class TestRetractSingleVersion:
         for flag in ("is_public", "is_latest"):
             assert not _flag_is_set(db, VERSIONS[0], flag)
         assert not _flag_is_set(db, VERSIONS[0], "is_active")
-        _assert_fresh_draft_copy(db, VERSIONS[0])
+        assert _draft_of(db) is None
         assert not _ask(db, f"<{_review_uri(VERSIONS[0])}> ?predicate ?value .")
 
 
@@ -265,15 +245,11 @@ class TestRetractRefusals:
             _retract(db, container=OTHER_CONTAINER)
         assert refusal.value.code == "NoPublishedVersions"
 
-    def test_container_with_a_draft_is_refused(self, db):
+    def test_container_with_a_draft_is_retracted_and_keeps_the_draft(self, db):
         _seed_container(db, CONTAINER, VERSIONS, draft=DRAFT)
-        with pytest.raises(RetractRefused) as refusal:
-            _retract(db)
-        assert refusal.value.code == "DraftExists"
-        for uuid in VERSIONS:
-            for flag in FLAGS:
-                assert _flag_is_set(db, uuid, flag)
-        assert _has(db, _container_uri(CONTAINER), "published_versions")
+        assert _retract(db) is True
+        assert _draft_of(db) == str(_dataset_uri(DRAFT))
+        assert not _has(db, _container_uri(CONTAINER), "published_versions")
 
     def test_already_retracted_container_is_refused(self, db):
         _seed_container(db, CONTAINER, VERSIONS)
@@ -286,7 +262,7 @@ class TestRetractRefusals:
 class TestRetractSubset:
     """Retracting only some of the published versions."""
 
-    def test_latest_only_moves_the_pointer_and_copies_a_draft(self, db):
+    def test_latest_only_moves_the_pointer_and_creates_no_draft(self, db):
         _seed_container(db, CONTAINER, VERSIONS, older_are_latest=False)
         assert _retract(db, VERSIONS[-1:]) is True
         container = _container_uri(CONTAINER)
@@ -294,10 +270,10 @@ class TestRetractSubset:
         assert _members(db, "retracted_versions") == _uris(VERSIONS[2:])
         assert _has(db, container, "latest_published_version", _dataset_uri(VERSIONS[1]).n3())
         assert _flag_is_set(db, VERSIONS[1], "is_latest")
-        _assert_fresh_draft_copy(db, VERSIONS[2])
+        assert not _has(db, container, "draft")
         assert _has(db, container, "first_online_date")
 
-    def test_older_only_leaves_latest_and_draft_slot_alone(self, db):
+    def test_older_only_leaves_latest_alone(self, db):
         _seed_container(db, CONTAINER, VERSIONS)
         assert _retract(db, VERSIONS[:1]) is True
         container = _container_uri(CONTAINER)
@@ -350,8 +326,6 @@ class TestRetractSubset:
         plan = {
             "selected": [{"dataset_uri": str(dataset)}],
             "remaining": [{"dataset_uri": "unused"}],
-            "latest": {"dataset_uri": "unused"},
-            "retracts_latest": False,
         }
         assert db._SparqlInterface__retract_strip_metadata(str(_container_uri(CONTAINER)), plan)
 
@@ -388,7 +362,7 @@ class TestRetractSubset:
         assert _members(db, "published_versions") == _uris(VERSIONS[1:2])
         assert _members(db, "retracted_versions") == _uris([VERSIONS[0], VERSIONS[2]])
         assert _has(db, container, "latest_published_version", _dataset_uri(VERSIONS[1]).n3())
-        _assert_fresh_draft_copy(db, VERSIONS[2])
+        assert not _has(db, container, "draft")
 
     def test_explicit_full_selection_matches_retract_all(self, db):
         _seed_container(db, CONTAINER, VERSIONS)
@@ -405,12 +379,11 @@ class TestRetractSubset:
         assert _members(db, "published_versions") == _uris(VERSIONS[2:])
         assert _members(db, "retracted_versions") == _uris(VERSIONS[:2])
 
-    def test_latest_with_an_open_draft_is_refused_and_changes_nothing(self, db):
+    def test_latest_with_an_open_draft_is_retracted_and_keeps_the_draft(self, db):
         _seed_container(db, CONTAINER, VERSIONS, draft=DRAFT)
-        with pytest.raises(RetractRefused) as refusal:
-            _retract(db, VERSIONS[-1:])
-        assert refusal.value.code == "DraftExists"
-        assert _members(db, "published_versions") == _uris(VERSIONS)
+        assert _retract(db, VERSIONS[-1:]) is True
+        assert _members(db, "published_versions") == _uris(VERSIONS[:2])
+        assert _draft_of(db) == str(_dataset_uri(DRAFT))
 
     def test_unknown_version_is_refused_and_changes_nothing(self, db):
         _seed_container(db, CONTAINER, VERSIONS)
@@ -557,13 +530,11 @@ class TestPlanRetract:
         plan = db.plan_retract(CONTAINER, VERSIONS[-1:])
         assert [v["version"] for v in plan["selected"]] == [3]
         assert [v["version"] for v in plan["remaining"]] == [1, 2]
-        assert plan["retracts_latest"] is True
 
-    def test_older_only_keeps_the_latest(self, db):
-        _seed_container(db, CONTAINER, VERSIONS, draft=DRAFT)
+    def test_older_only_keeps_the_newer_versions(self, db):
+        _seed_container(db, CONTAINER, VERSIONS)
         plan = db.plan_retract(CONTAINER, VERSIONS[:1])
-        assert plan["retracts_latest"] is False
-        assert plan["latest"]["version"] == 3
+        assert [v["version"] for v in plan["remaining"]] == [2, 3]
 
     def test_everything_leaves_nothing_remaining(self, db):
         _seed_container(db, CONTAINER, VERSIONS)
@@ -575,11 +546,10 @@ class TestPlanRetract:
         db.plan_retract(CONTAINER, VERSIONS)
         assert _members(db, "published_versions") == _uris(VERSIONS)
 
-    def test_latest_with_an_open_draft_is_refused(self, db):
+    def test_an_open_draft_does_not_block_the_plan(self, db):
         _seed_container(db, CONTAINER, VERSIONS, draft=DRAFT)
-        with pytest.raises(RetractRefused) as refusal:
-            db.plan_retract(CONTAINER, VERSIONS[-1:])
-        assert refusal.value.code == "DraftExists"
+        plan = db.plan_retract(CONTAINER, VERSIONS[-1:])
+        assert [v["version"] for v in plan["selected"]] == [3]
 
     def test_unknown_version_is_refused(self, db):
         _seed_container(db, CONTAINER, VERSIONS)
@@ -601,34 +571,23 @@ class TestVersionNumbering:
 
     def _publish(self, db):
         self._request_review(db)
-        return db.publish_dataset(CONTAINER, OWNER)
+        return db.publish_dataset(CONTAINER, OWNER, versioning.next_version(db, CONTAINER))
 
     def test_empty_container_is_zero(self, db):
-        assert db.highest_version(str(_container_uri(CONTAINER))) == 0
+        assert db.highest_version(CONTAINER) == 0
 
     def test_a_draft_without_a_version_is_ignored(self, db):
         _seed_container(db, CONTAINER, VERSIONS, draft=DRAFT)
-        assert db.highest_version(str(_container_uri(CONTAINER))) == len(VERSIONS)
+        assert db.highest_version(CONTAINER) == len(VERSIONS)
 
     def test_republish_after_retracting_the_latest_skips_its_number(self, db):
-        _seed_container(db, CONTAINER, VERSIONS)
+        _seed_container(db, CONTAINER, VERSIONS, draft=DRAFT)
         assert _retract(db, VERSIONS[-1:]) is True
         assert self._publish(db) is True
-        assert db.highest_version(str(_container_uri(CONTAINER))) == len(VERSIONS) + 1
+        assert db.highest_version(CONTAINER) == len(VERSIONS) + 1
 
     def test_republish_after_retracting_everything_continues_the_numbering(self, db):
-        _seed_container(db, CONTAINER, VERSIONS)
+        _seed_container(db, CONTAINER, VERSIONS, draft=DRAFT)
         assert _retract(db) is True
         assert self._publish(db) is True
-        assert db.highest_version(str(_container_uri(CONTAINER))) == len(VERSIONS) + 1
-
-
-class TestDraftFailure:
-    def test_failed_draft_changes_nothing(self, db, monkeypatch):
-        _seed_container(db, CONTAINER, VERSIONS)
-        monkeypatch.setattr(db, "create_draft_from_record", lambda *args, **kwargs: None)
-        assert _retract(db) is False
-        assert _members(db, "published_versions") == _uris(VERSIONS)
-        assert not _members(db, "retracted_versions")
-        assert _flag_is_set(db, VERSIONS[-1], "is_public")
-        assert _draft_of(db) is None
+        assert db.highest_version(CONTAINER) == len(VERSIONS) + 1
