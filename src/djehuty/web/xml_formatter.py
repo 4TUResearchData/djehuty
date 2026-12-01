@@ -320,15 +320,32 @@ def datacite_tree(parameters, debug=False):
                     ref["url"],
                 )
         if has_other_versions:
+            # The container DOI stands for the dataset as a whole, so it has
+            # every version. A version DOI is a version of the container DOI
+            # and a new version of the one before it.
+            container_doi = parameters["container_doi"]
             version = int(item["version"])
-            for index in range(1, version + 1):
-                versioned_doi = f"{parameters['container_doi']}.v{index}"
-                if parameters["doi"] != versioned_doi:
+            if parameters["doi"] == container_doi:
+                for index in range(1, version + 1):
                     maker.child(
                         relations_element,
                         "relatedIdentifier",
-                        {"relatedIdentifierType": "DOI", "relationType": "IsVersionOf"},
-                        versioned_doi,
+                        {"relatedIdentifierType": "DOI", "relationType": "HasVersion"},
+                        f"{container_doi}.v{index}",
+                    )
+            else:
+                maker.child(
+                    relations_element,
+                    "relatedIdentifier",
+                    {"relatedIdentifierType": "DOI", "relationType": "IsVersionOf"},
+                    container_doi,
+                )
+                if version > 1:
+                    maker.child(
+                        relations_element,
+                        "relatedIdentifier",
+                        {"relatedIdentifierType": "DOI", "relationType": "IsNewVersionOf"},
+                        f"{container_doi}.v{version - 1}",
                     )
 
     # 12 formats
