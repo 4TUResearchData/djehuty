@@ -3,12 +3,12 @@
 from fastapi import APIRouter, Body, Depends, Query, Response
 from fastapi.responses import JSONResponse
 
-from djehuty.api.dependencies import get_db, require_auth
+from djehuty.api.dependencies import get_current_account, get_db, require_auth
 from djehuty.api.exceptions import InvalidInputError
 from djehuty.api.models.common import ErrorResponse
 from djehuty.api.permissions import enforce_collaborative_permissions
 from djehuty.api.v3._shared import _ok
-from djehuty.api.v3.datasets._shared import DatasetId, _resolve_dataset
+from djehuty.api.v3.datasets._shared import DatasetId, _resolve_dataset, _resolve_readable
 from djehuty.web import formatter
 
 router = APIRouter(tags=["V3 / Datasets / References"])
@@ -21,10 +21,11 @@ _REFERENCES_EXAMPLE = ["https://doi.org/10.1234/example"]
     summary="List dataset references",
     responses={200: _ok("The dataset's references", _REFERENCES_EXAMPLE)},
 )
-def list_references(dataset_id: DatasetId, account=Depends(require_auth), db=Depends(get_db)):
-    dataset = _resolve_dataset(db, dataset_id, account["uuid"])
-    enforce_collaborative_permissions(db, account["uuid"], dataset, "dataset", "metadata_read")
-    refs = db.references(item_uri=dataset["uri"], account_uuid=account["uuid"])
+def list_references(
+    dataset_id: DatasetId, account=Depends(get_current_account), db=Depends(get_db)
+):
+    dataset = _resolve_readable(db, dataset_id, account)
+    refs = db.references(item_uri=dataset["uri"])
     return JSONResponse(content=[formatter.format_reference_record(r) for r in refs])
 
 

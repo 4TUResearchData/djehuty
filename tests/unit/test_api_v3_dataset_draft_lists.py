@@ -1,5 +1,4 @@
-"""Unit tests for GET /v3/datasets/<id>/references and /tags.
-"""
+"""Unit tests for GET /v3/datasets/<id>/references and /tags."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -30,15 +29,17 @@ class _Cache:
 
 
 class _Db:
-    def __init__(self):
+    def __init__(self, published=True):
         self.cache = _Cache()
+        self.published = published
 
     def account_by_session_token(self, token):
-        return {"uuid": "owner-1"} if token == "tok" else None
+        return {"tok": {"uuid": "owner-1"}, "other": {"uuid": "other-2"}}.get(token)
 
-    def datasets(self, is_published=True, **kwargs):
-        # is_published=None matches every record; the published one comes first!
-        return [DRAFT] if is_published is False else [PUBLISHED, DRAFT]
+    def datasets(self, is_published=True, account_uuid=None, **kwargs):
+        if is_published is False:
+            return [DRAFT] if account_uuid == "owner-1" else []
+        return [PUBLISHED] if self.published else []
 
     def references(self, item_uri=None, **kwargs):
         return REFERENCES[item_uri]
@@ -67,7 +68,22 @@ def test_tags_lists_the_draft(client):
     assert response.json() == [record["tag"] for record in TAGS["dataset:draft"]]
 
 
+@pytest.mark.parametrize(
+    "headers", [{}, {"Authorization": "other"}], ids=["anonymous", "non-owner"]
+)
 @pytest.mark.parametrize("resource", ["references", "tags"])
-def test_listing_requires_a_session(client, resource):
-    response = client.get(f"/v3/datasets/{CONTAINER}/{resource}")
-    assert response.status_code in (401, 403)
+def test_everyone_else_reads_the_published_version(client, resource, headers):
+    response = client.get(f"/v3/datasets/{CONTAINER}/{resource}", headers=headers)
+    assert response.status_code == 200
+    expected = REFERENCES if resource == "references" else TAGS
+    assert len(response.json()) == len(expected["dataset:v1"])
+
+
+@pytest.mark.parametrize(
+    "headers", [{}, {"Authorization": "other"}], ids=["anonymous", "non-owner"]
+)
+@pytest.mark.parametrize("resource", ["references", "tags"])
+def test_unpublished_dataset_is_hidden_from_everyone_else(resource, headers):
+    unpublished = TestClient(create_app(_Db(published=False)))
+    response = unpublished.get(f"/v3/datasets/{CONTAINER}/{resource}", headers=headers)
+    assert response.status_code == 404
