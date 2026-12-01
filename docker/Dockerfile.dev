@@ -9,6 +9,7 @@ RUN apt-get update \
        git \
        libxmlsec1-dev \
        libatomic1 \
+       libvips42 \
        pkg-config \
        curl \
     && apt-get clean \
