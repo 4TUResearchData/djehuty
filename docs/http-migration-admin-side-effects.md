@@ -9,6 +9,13 @@ stack calls the same methods, so they happen automatically.
 Delete this file when the legacy `ui_admin_*` and `api_admin_*` handlers are
 removed.
 
+The admin group runs on the new stack when `web-service.groups.admin = new`
+(the default). Every admin page lives under `/admin/` (for example
+`/admin/dashboard`), so the group takes every path that starts with
+`/admin/`. Legacy has no page at `/admin` itself: a request for it still
+goes to legacy and gets the same 404 as before. The new stack would
+redirect it to `/admin/` instead.
+
 ## Rules that apply to every route
 
 - **Login.** Legacy only reads the session from the `djehuty_session` cookie.

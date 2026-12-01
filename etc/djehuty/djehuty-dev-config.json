@@ -8,7 +8,8 @@
       "groups": {
         "api-v2": "new",
         "api-v3": "new",
-        "review": "new"
+        "review": "new",
+        "admin": "new"
       }
     },
     "site-name": "4TU.ResearchData",
