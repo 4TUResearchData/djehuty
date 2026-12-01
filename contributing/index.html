@@ -1582,14 +1582,15 @@ stack used locally, so a green <code>just test</code> on your laptop reproduces
 what CI sees. Screenshots are captured on failure and uploaded as
 artifacts; coverage from each shard is combined into a single report.</p>
 <h3 id="linting">Linting</h3>
-<p>Code style is enforced with <a href="https://docs.astral.sh/ruff/">Ruff</a> and
-rolled out incrementally: only paths that have already been cleaned are
-checked (in the <code>include</code> list under <code>[tool.ruff]</code> in <code>pyproject.toml</code>),
-starting with <code>src/djehuty/utils/</code>.</p>
+<p>Code style is enforced with <a href="https://docs.astral.sh/ruff/">Ruff</a> on every
+Python file except <code>src/djehuty/web/wsgi.py</code>. New files
+are checked automatically. Ruff also formats the Python code blocks in
+Markdown files; put <code>&lt;!-- fmt: off --&gt;</code> and <code>&lt;!-- fmt: on --&gt;</code> around a block
+to leave it as it is.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>just<span class="w"> </span>lint
 </code></pre></div>
 <p>This runs <code>ruff check</code> (bugs, style errors, import sorting) and
-<code>ruff format --check</code> over the cleaned paths, using the Ruff version pinned
+<code>ruff format --check</code> on those files, using the Ruff version pinned
 in <code>uv.lock</code>. CI runs the same recipe on every push and pull request, so a
 clean <code>just lint</code> locally means a green Lint job.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>just<span class="w"> </span>format
@@ -1629,12 +1630,17 @@ procedure called <code>main</code>.</p>
 <p>The <code>main</code> procedure calls <code>main_inner</code>, which handles the command-line
 arguments. When invoking <code>djehuty web</code>, the following snippet handles it:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">djehuty.web.ui</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">web_ui</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="o">...</span>
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">command</span> <span class="o">==</span> <span class="s2">&quot;web&quot;</span><span class="p">:</span>
-<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>    <span class="n">web_ui</span><span class="o">.</span><span class="n">main</span> <span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">config_file</span><span class="p">,</span> <span class="kc">True</span><span class="p">,</span> 
-<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>                 <span class="n">args</span><span class="o">.</span><span class="n">initialize</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span>
-<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>                 <span class="n">extract_transactions_from_log</span><span class="p">,</span>
-<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>                 <span class="n">args</span><span class="o">.</span><span class="n">apply_transactions</span><span class="p">)</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="o">...</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">command</span> <span class="o">==</span> <span class="s2">&quot;web&quot;</span><span class="p">:</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>    <span class="n">web_ui</span><span class="o">.</span><span class="n">main</span><span class="p">(</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>        <span class="n">args</span><span class="o">.</span><span class="n">config_file</span><span class="p">,</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>        <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>        <span class="n">args</span><span class="o">.</span><span class="n">initialize</span><span class="p">,</span>
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>        <span class="n">args</span><span class="p">,</span>
+<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>        <span class="n">extract_transactions_from_log</span><span class="p">,</span>
+<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a>        <span class="n">args</span><span class="o">.</span><span class="n">apply_transactions</span><span class="p">,</span>
+<a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a>    <span class="p">)</span>
 </code></pre></div>
 <p>The entry-point for the <code>web</code> subcommand is found in
 <a href="https://github.com/4TUResearchData/djehuty/blob/main/src/djehuty/web/ui.py">src/djehuty/web/ui.py</a> at the <code>main</code> procedure.</p>
@@ -1657,7 +1663,7 @@ are handled by a procedure in the <code>WebServer</code> instance.</p>
 <a href="https://github.com/4TUResearchData/djehuty/blob/main/src/djehuty/web/wsgi.py">src/djehuty/web/wsgi.py</a>.</p>
 <h3 id="diving-into-the-code-that-displays-the-homepage">Diving into the code that displays the homepage</h3>
 <p>As an example, the <code>url_map</code> contains:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">R</span><span class="p">(</span><span class="s2">&quot;/&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">ui_home</span><span class="p">),</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">R</span><span class="p">(</span><span class="s2">&quot;/&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">ui_home</span><span class="p">)</span>
 </code></pre></div>
 <p><code>self</code> is a reference to a <code>WebServer</code> instance, so we look for a procedure
 called <code>ui_home</code> inside that class. Most code editors have a "go to definition"
