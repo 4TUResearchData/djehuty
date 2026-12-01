@@ -4,7 +4,10 @@ Confirms requests route to the new stack or legacy per their group toggle, and
 that a missing new stack degrades to legacy instead of failing.
 """
 
+import logging
 import sys
+
+import pytest
 
 import djehuty.route_groups as rg
 from djehuty.dispatch import WebServiceDispatcher, build_wsgi_app
@@ -138,3 +141,89 @@ def test_head_to_the_storage_seal_sends_no_body(monkeypatch):
     assert app({"PATH_INFO": "/file/abc", "REQUEST_METHOD": "HEAD"}, start_response) == []
     assert captured["status"].startswith("503")
     assert int(captured["headers"]["Content-Length"]) > 0
+
+
+# ---------------------------------------------------------------------------
+# The access line: written for the admin group on the new stack
+# ---------------------------------------------------------------------------
+
+_ACCESS = logging.INFO + 5
+_ADDRESS = {"REMOTE_ADDR": "10.0.0.1"}
+
+
+@pytest.fixture
+def access_log(monkeypatch, caplog):
+    """Admin and review registered; the dispatcher's log lines, as (level, message)."""
+    monkeypatch.setattr(
+        rg,
+        "ROUTE_GROUPS",
+        (RouteGroup("review", prefixes=("/review/",)), RouteGroup("admin", prefixes=("/admin/",))),
+    )
+    caplog.set_level(logging.DEBUG, logger="djehuty.dispatch")
+    return lambda: [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == "djehuty.dispatch"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("environ", "line"),
+    [
+        ({"PATH_INFO": "/admin/dashboard"}, "10.0.0.1 requested GET /admin/dashboard?."),
+        (
+            {"PATH_INFO": "/admin/users", "QUERY_STRING": "q=a%20b", "REQUEST_METHOD": "POST"},
+            "10.0.0.1 requested POST /admin/users?q=a%20b.",
+        ),
+        ({"PATH_INFO": "/admin/cafÃ©"}, "10.0.0.1 requested GET /admin/café?."),
+        # A query that is not UTF-8 still gets its line.
+        (
+            {"PATH_INFO": "/admin/dashboard", "QUERY_STRING": "a=\xff"},
+            "10.0.0.1 requested GET /admin/dashboard?a=�.",
+        ),
+    ],
+)
+def test_admin_requests_get_the_access_line(access_log, environ, line):
+    app = WebServiceDispatcher(_legacy, _new, default="new")
+    assert app({**_ADDRESS, **environ}, None) == [b"NEW"]
+    assert access_log() == [(_ACCESS, line)]
+
+
+def test_the_access_line_comes_before_the_route(access_log):
+    def _crash(environ, start_response):
+        raise RuntimeError("the route failed")
+
+    app = WebServiceDispatcher(_legacy, _crash, default="new")
+    with pytest.raises(RuntimeError):
+        app({**_ADDRESS, "PATH_INFO": "/admin/dashboard"}, None)
+    assert access_log() == [(_ACCESS, "10.0.0.1 requested GET /admin/dashboard?.")]
+
+
+def test_the_access_line_uses_x_forwarded_for_when_set(access_log, monkeypatch):
+    from djehuty.web.config import config
+
+    monkeypatch.setattr(config, "use_x_forwarded_for", True)
+    app = WebServiceDispatcher(_legacy, _new, default="new")
+    environ = {**_ADDRESS, "PATH_INFO": "/admin/dashboard"}
+    app({**environ, "HTTP_X_FORWARDED_FOR": "203.0.113.5, 10.0.0.1"}, None)
+    app(environ, None)
+    assert access_log() == [
+        (_ACCESS, "203.0.113.5, 10.0.0.1 requested GET /admin/dashboard?."),
+        (logging.ERROR, "Missing X-Forwarded-For header."),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("path", "overrides"),
+    [
+        # Legacy writes its own line.
+        ("/dashboard", {}),
+        ("/admin/dashboard", {"admin": "legacy"}),
+        # Not written for the other groups on the new stack yet.
+        ("/review/overview", {}),
+    ],
+)
+def test_no_access_line_from_the_dispatcher(access_log, path, overrides):
+    app = WebServiceDispatcher(_legacy, _new, default="new", overrides=overrides)
+    app({**_ADDRESS, "PATH_INFO": path}, None)
+    assert access_log() == []

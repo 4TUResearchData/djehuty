@@ -235,6 +235,15 @@ was brought in line with legacy's `__update_item_doi` after #401 changed it.
 For admin actions, the log is the only record of who did what, so the port
 keeps these lines:
 
+- The access line. Legacy writes `<address> requested <method> <path>?<query>.`
+  at the `ACCESS` level for every request, before it looks for the route.
+  The `?` is there even without a query (`GET /admin/dashboard?.`).
+  `<address>` is the client's address, or the `X-Forwarded-For` header when
+  `use-x-forwarded-for` is set; a request without that header gets
+  `Missing X-Forwarded-For header.` instead. The routes never write this
+  line, so the dispatcher (`djehuty/dispatch.py`) writes it for every request
+  it sends to the new stack under `/admin/`. The other groups on the new
+  stack do not get it yet.
 - `merge/execute` logs
   `Admin <admin uuid> merged <n> containers from account <from> to account <to>. Moved containers: <uuids>.`
   (`(none)` when nothing moved), or `Account merge from <from> to <to> failed.`
@@ -261,7 +270,7 @@ keeps these lines:
 
 The log also shows which logger wrote each line: `djehuty.web.wsgi` in
 legacy, and `djehuty.views.admin` in the port (`djehuty.views.rendering` for
-the `error_500` lines).
+the `error_500` lines, `djehuty.dispatch` for the access line).
 
 ## Legacy behaviour that is easy to get wrong
 

@@ -6,11 +6,16 @@ Never imports djehuty.web.wsgi; the legacy app is passed in.
 import json
 import logging
 
-from djehuty.route_groups import target_for_path
+from werkzeug.wrappers import Request
+
+from djehuty.route_groups import group_for_path, target_for_path
 from djehuty.storage_seal import is_sealed_storage_path
 from djehuty.web.config import config
 
 _log = logging.getLogger(__name__)
+# The ACCESS level that djehuty.web.ui registers; keep the two the same.
+_ACCESS = logging.INFO + 5
+_ACCESS_LINE_GROUPS = ("admin",)
 
 _STORAGE_SEALED_BODY = json.dumps(
     {"message": "Storage is temporarily unavailable for maintenance.", "code": "StorageMaintenance"}
@@ -40,10 +45,31 @@ class WebServiceDispatcher:
                 return []
             return [_STORAGE_SEALED_BODY]
         if target_for_path(path, self.default, self.overrides) == "new":
+            if group_for_path(path).name in _ACCESS_LINE_GROUPS:
+                _log_access(environ)
             if environ.get("REQUEST_METHOD") == "HEAD":
                 return _without_body(self.new(environ, start_response))
             return self.new(environ, start_response)
         return self.legacy(environ, start_response)
+
+
+def _log_access(environ):
+    """Write legacy's access line, ``<address> requested <method> <path>?<query>.``
+
+    As legacy's WebServer.log_access_directly, or log_access_using_x_forwarded_for
+    when use-x-forwarded-for is set. Like legacy, it is written before the route runs.
+    """
+    request = Request(environ)
+    if config.use_x_forwarded_for:
+        address = request.headers.get("X-Forwarded-For")
+        if address is None:
+            _log.error("Missing X-Forwarded-For header.")
+            return
+    else:
+        address = request.remote_addr
+    # Werkzeug's full_path, which legacy logs ("?" even without a query).
+    full_path = f"{request.path}?{request.query_string.decode('utf-8', 'replace')}"
+    _log.log(_ACCESS, "%s requested %s %s.", address, request.method, full_path)
 
 
 def _without_body(app_iter):

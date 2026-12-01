@@ -83,7 +83,9 @@ Three pieces:
 - **Umbrella app.** Always mounts all the new routers. Mounting a router does not
   make it live; the dispatcher decides that.
 - **Per-group dispatcher.** For each request: find the group for the path, read that
-  group's toggle, send the request to the new app or to legacy.
+  group's toggle, send the request to the new app or to legacy. For the `admin`
+  group it also writes legacy's access line (`<address> requested <method> <path>?<query>.`),
+  which legacy writes for every request it gets and the new routes do not.
 
 ## Configuration
 
