@@ -41,6 +41,14 @@ removed.
   `Unknown error in dispatch_request`. The route for unknown paths does the
   same, and lets Werkzeug build the URL. A path that still has no route, such
   as `/admin//no-such-page`, gets the 404.
+- **CORS.** Legacy sends no CORS headers (`Access-Control-*`) on `/admin/`.
+  It runs the route for a CORS preflight (an `OPTIONS` request with
+  `Access-Control-Request-Method`) like for any other `OPTIONS` request. The
+  new stack's CORS middleware is there for the API. On `/admin/` it would add
+  `Access-Control-Allow-Origin: *` to the answer to every request with an
+  `Origin` header, and it would answer a preflight itself, without running
+  the route (`OK`, or `400` for a method or header the API does not allow).
+  So it leaves out paths under `/admin/`.
 
 ## Routes that only read
 

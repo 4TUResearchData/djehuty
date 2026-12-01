@@ -2,8 +2,8 @@
 
 Each request goes to the legacy WSGI app (djehuty.web.wsgi.WebServer) and to
 the new app, with the same fake database, and the answers are compared:
-status, body (apart from the random nonce), Content-Type, Location and the
-Server header.
+status, body (apart from the random nonce), Content-Type, Location, the
+Server header and the CORS headers.
 Delete this file when the legacy /admin/ handlers are removed from wsgi.py.
 """
 
@@ -116,8 +116,8 @@ def new():
     return client
 
 
-def _headers(token=None, accept=None, content_type=None, host=None):
-    headers = {}
+def _headers(token=None, accept=None, content_type=None, host=None, extra=None):
+    headers = dict(extra or {})
     if host is not None:
         headers["Host"] = host
     if token is not None:
@@ -150,12 +150,22 @@ def _both(legacy, new, method, path, body=b"", **headers):
     )
 
 
+def _cors_headers(headers) -> dict:
+    """The CORS headers (Access-Control-*), and Vary, which CORS can set."""
+    return {
+        key.lower(): value
+        for key, value in headers.items()
+        if key.lower().startswith("access-control-") or key.lower() == "vary"
+    }
+
+
 def _assert_same(old, response):
     assert response.status_code == old.status_code
     assert _without_nonce(response.content) == _without_nonce(old.get_data())
     assert response.headers.get("content-type") == old.headers.get("Content-Type")
     assert response.headers.get("location") == old.headers.get("Location")
     assert response.headers.get("server") == old.headers.get("Server")
+    assert _cors_headers(response.headers) == _cors_headers(old.headers)
 
 
 @pytest.mark.parametrize("path", PAGES)
@@ -265,6 +275,55 @@ def test_doubled_slashes_are_logged(legacy, new, caplog):
     logged = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Unknown")]
     message = "Unknown error in dispatch_request: 308 Permanent Redirect: http://localhost/admin/dashboard"
     assert logged == [message, message]
+
+
+# ---------------------------------------------------------------------------
+# CORS
+# ---------------------------------------------------------------------------
+
+# A browser adds Origin to a request a page on another site makes. Before a
+# request it may not send unasked, it first sends an OPTIONS "preflight" with
+# Access-Control-Request-Method (and -Headers). Legacy sends no CORS headers
+# on /admin/, and runs the route for a preflight like for any OPTIONS request.
+ORIGIN = {"Origin": "https://elsewhere.example"}
+CORS_REQUESTS = [
+    ("GET", ORIGIN),
+    ("POST", ORIGIN),
+    ("OPTIONS", ORIGIN),
+    ("OPTIONS", {**ORIGIN, "Access-Control-Request-Method": "POST"}),
+    # A method and a header the API's CORS policy does not allow.
+    (
+        "OPTIONS",
+        {
+            **ORIGIN,
+            "Access-Control-Request-Method": "PATCH",
+            "Access-Control-Request-Headers": "X-Requested-With",
+        },
+    ),
+]
+
+
+@pytest.mark.parametrize("path", PAGES)
+@pytest.mark.parametrize("method, extra", CORS_REQUESTS)
+@pytest.mark.parametrize("token", [None, ADMIN])
+def test_cors_on_a_page(legacy, new, path, method, extra, token):
+    _assert_same(*_both(legacy, new, method, path, token=token, accept="text/html", extra=extra))
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/admin/maintenance/clear-cache",
+        "/admin/impersonate/00000000-0000-4000-8000-000000000000",
+        "/admin/no-such-page",
+        "/admin//dashboard",
+    ],
+)
+@pytest.mark.parametrize("method, extra", CORS_REQUESTS)
+def test_cors_on_other_paths(legacy, new, path, method, extra):
+    """An action, an unknown path and a doubled slash, without a session (a
+    browser sends no cookies with a preflight)."""
+    _assert_same(*_both(legacy, new, method, path, accept="text/html", extra=extra))
 
 
 # ---------------------------------------------------------------------------

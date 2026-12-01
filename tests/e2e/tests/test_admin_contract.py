@@ -340,6 +340,62 @@ class TestAdminUnknownPaths:
 
 
 # ---------------------------------------------------------------------------
+# CORS
+# ---------------------------------------------------------------------------
+
+# What a browser adds to a request from a page on another site, and to the
+# OPTIONS "preflight" it sends first for a request it may not send unasked.
+ORIGIN = {"Origin": "https://elsewhere.example"}
+PREFLIGHTS = [
+    {"Access-Control-Request-Method": "POST"},
+    {
+        "Access-Control-Request-Method": "PATCH",
+        "Access-Control-Request-Headers": "X-Requested-With",
+    },
+]
+
+
+def _cors_headers(response) -> list:
+    return [name for name in response.headers if name.startswith("access-control-")]
+
+
+@pytest.mark.admin
+class TestAdminCors:
+    """Legacy sends no CORS headers on /admin/, and runs the route for a CORS
+    preflight like for any other OPTIONS request."""
+
+    @pytest.mark.parametrize("path, heading", PAGES.items())
+    def test_sends_no_cors_headers(self, admin_page: Page, path, heading):
+        for method in ["GET", "POST"]:
+            response = admin_page.request.fetch(
+                path, method=method, headers=ORIGIN, max_redirects=0
+            )
+            assert response.status == 200, f"{method} {path}"
+            assert heading in response.text(), f"{method} {path}"
+            assert _cors_headers(response) == [], f"{method} {path}"
+
+    @pytest.mark.parametrize("preflight", PREFLIGHTS)
+    def test_a_preflight_gets_the_page(self, admin_page: Page, preflight):
+        response = admin_page.request.fetch(
+            "/admin/dashboard", method="OPTIONS", headers={**ORIGIN, **preflight}, max_redirects=0
+        )
+        assert response.status == 200
+        assert PAGES["/admin/dashboard"] in response.text()
+        assert _cors_headers(response) == []
+
+    def test_a_preflight_without_a_session_gets_the_403(self, page: Page):
+        """A browser sends no cookies with a preflight."""
+        response = page.request.fetch(
+            "/admin/maintenance/clear-cache",
+            method="OPTIONS",
+            headers={**ORIGIN, "Access-Control-Request-Method": "POST"},
+            max_redirects=0,
+        )
+        assert response.status == 403
+        assert _cors_headers(response) == []
+
+
+# ---------------------------------------------------------------------------
 # SPARQL
 # ---------------------------------------------------------------------------
 

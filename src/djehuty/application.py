@@ -19,6 +19,28 @@ from djehuty.views.rendering import register_views_exception_handlers
 from djehuty.views.review import router as review_router
 from djehuty.web.config import config
 
+# Paths where legacy sends no CORS headers, so _ApiCORSMiddleware leaves them out.
+_NO_CORS_PREFIXES = ("/admin/",)
+
+
+class _ApiCORSMiddleware(CORSMiddleware):
+    """The API's CORS policy, left out for the paths in _NO_CORS_PREFIXES.
+
+    On those paths legacy adds no CORS headers, and it runs the route for every
+    OPTIONS request, also a CORS preflight. CORSMiddleware would add its
+    headers, and answer a preflight itself without running the route.
+    """
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            # The path as the dispatcher and the routes see it (PATH_INFO).
+            path = scope["path"].removeprefix(scope.get("root_path", ""))
+            if path.startswith(_NO_CORS_PREFIXES):
+                await self.app(scope, receive, send)
+                return
+        await super().__call__(scope, receive, send)
+
+
 # The API versions served here, oldest first. This single list drives the docs
 # selector, the per-version docs pages, and the per-version schemas. Adding a
 # version (or retiring one) is a one-line change here plus its router include.
@@ -197,7 +219,7 @@ def create_app(db, email=None, base_url=None) -> FastAPI:
         _register_version_docs(app, _version)
 
     app.add_middleware(
-        CORSMiddleware,
+        _ApiCORSMiddleware,
         allow_origins=["*"],
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
