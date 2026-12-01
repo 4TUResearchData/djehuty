@@ -32,8 +32,6 @@ def _plan(selected, remaining):
     return {
         "selected": [_version(number) for number in selected],
         "remaining": [_version(number) for number in remaining],
-        "latest": _version(max(selected + remaining)),
-        "retracts_latest": max(selected + remaining) in selected,
     }
 
 
@@ -255,7 +253,7 @@ class TestExecuteEndpoint:
 
     def test_refused_retract_never_reaches_datacite(self, server, puts):
         def refuse(container, versions):
-            raise database.RetractRefused("DraftExists", "draft")
+            raise database.RetractRefused("UnknownVersion", "unknown")
 
         server.error_400 = lambda request, message, code: SimpleNamespace(status_code=400)
         server.db.plan_retract = refuse

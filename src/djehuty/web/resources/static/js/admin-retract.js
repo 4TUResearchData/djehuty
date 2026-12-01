@@ -24,11 +24,6 @@ jQuery(document).ready(function () {
                    " from the public record (their public pages will show " +
                    "<em>\"CONTENT WAS REMOVED\"</em>). Version numbers are not reused.");
         lines.push("Delete the Review records of those versions (if any).");
-        if (plan.draft_from_version !== null) {
-            lines.push("A new draft is created from <strong>v" + plan.draft_from_version +
-                       " (latest)</strong> for the owner. It is published as the next free " +
-                       "version number, v" + plan.draft_from_version + " stays retracted.");
-        }
         if (plan.new_latest !== null) {
             lines.push("<strong>v" + plan.new_latest + "</strong> stays public as the " +
                        "latest published version.");
@@ -212,7 +207,6 @@ jQuery(document).ready(function () {
         var typed         = jQuery("#retract-doi-confirm-input").val().trim();
         var uuids         = selected_uuids ();
         var retract_count = uuids.length;
-        var has_draft     = plan.draft_from_version !== null;
 
         jQuery.ajax({
             url:  "/admin/update-published-dataset/retract/execute",
@@ -227,9 +221,6 @@ jQuery(document).ready(function () {
             })
         }).done(function (data) {
             var message = "<p>Retracted " + retract_count + " version(s).";
-            if (has_draft) {
-                message += " The owner now has an editable draft.";
-            }
             message += "</p>";
             var warnings = (data && data.warnings) || [];
             if (warnings.length > 0) {
