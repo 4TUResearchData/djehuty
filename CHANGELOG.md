@@ -5,6 +5,48 @@ appear first; this file is the source of truth for release notes.
 
 Commit links point to <https://github.com/4TUResearchData/djehuty>.
 
+## [v26.9.2]
+
+This release consists of 23 commits made by 4 authors.
+
+It requires a resource title whenever a resource DOI is given, shows the draft's
+references and keywords in the edit form of a new version, points the version
+links in the DataCite metadata the right way, stops physical samples from
+listing the same creator twice, makes IIIF work in the container image, takes
+version numbers from a single versioning service,
+removes the legacy Figshare backup feature and a shadowed configuration module,
+lints all Python files with Ruff by default, adds the public roadmap to the
+documentation, gives more recognition to contributors, and updates the Python
+dependencies and GitHub Actions.
+
+### Documentation
+
+- Add the public roadmap to the documentation. ([09df935](https://github.com/4TUResearchData/djehuty/commit/09df9350))
+- Give more recognition to contributors and link to the discussions. ([36aa237](https://github.com/4TUResearchData/djehuty/commit/36aa2373))
+- Add new contributors to the contributor list. ([bed70ce](https://github.com/4TUResearchData/djehuty/commit/bed70cef), [0e066be](https://github.com/4TUResearchData/djehuty/commit/0e066be6), [93750e0](https://github.com/4TUResearchData/djehuty/commit/93750e0b))
+- Update the community hour website. ([75146b2](https://github.com/4TUResearchData/djehuty/commit/75146b2d))
+
+### Bugfixes
+
+- Require a resource title when a resource DOI is given, on submit and publish. ([92f7431](https://github.com/4TUResearchData/djehuty/commit/92f7431e))
+- Show the draft's references and keywords in the edit form of a new version, instead of the published version's. ([f57852c](https://github.com/4TUResearchData/djehuty/commit/f57852cd))
+- Point the version links in the DataCite metadata the right way: a version is a version of the dataset's main DOI and a new version of the one before it. ([6180f5b](https://github.com/4TUResearchData/djehuty/commit/6180f5b5))
+- Don't list the same creator twice on a physical sample, and reuse matching author records when adding creators. ([4523b73](https://github.com/4TUResearchData/djehuty/commit/4523b736))
+- Bundle pyvips and libvips in the container image so IIIF works. ([53cfff3](https://github.com/4TUResearchData/djehuty/commit/53cfff3f))
+
+### Incremental improvements
+
+- Update the Python dependencies. ([9a40d71](https://github.com/4TUResearchData/djehuty/commit/9a40d718), [47ade66](https://github.com/4TUResearchData/djehuty/commit/47ade669), [15294a7](https://github.com/4TUResearchData/djehuty/commit/15294a7e), [4640c70](https://github.com/4TUResearchData/djehuty/commit/4640c705), [d491ec2](https://github.com/4TUResearchData/djehuty/commit/d491ec24))
+- Update the GitHub Actions. ([b2022c4](https://github.com/4TUResearchData/djehuty/commit/b2022c41))
+
+### Technical debt
+
+- Take version numbers from a single versioning service. ([dacc0a4](https://github.com/4TUResearchData/djehuty/commit/dacc0a48))
+- Remove the legacy Figshare backup feature. ([a0fe078](https://github.com/4TUResearchData/djehuty/commit/a0fe0784))
+- Remove the shadowed `src/djehuty/web/config.py`. ([510fe2c](https://github.com/4TUResearchData/djehuty/commit/510fe2c0))
+- Lint and format the schema module and the community calendar script with Ruff, and lint all Python files by default. ([a2d5262](https://github.com/4TUResearchData/djehuty/commit/a2d5262f), [5757cc3](https://github.com/4TUResearchData/djehuty/commit/5757cc34), [16b0c54](https://github.com/4TUResearchData/djehuty/commit/16b0c549))
+
+
 ## [v26.9.1]
 
 This release consists of 12 commits made by 5 authors.
