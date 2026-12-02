@@ -45,9 +45,10 @@ templates = Jinja2Templates(env=_env)
 class ViewError(Exception):
     """Raise this to answer with RESPONSE straight away.
 
-    Used by the guards in ``djehuty.views.dependencies``, by the review
-    dependencies, and by ``get_json`` and ``get_parameter``. The handler in
-    ``register_views_exception_handlers`` sends the response.
+    Used by the guards (in ``djehuty.views.dependencies``,
+    ``djehuty.views.review`` and ``djehuty.views.admin``), and by ``get_json``
+    and ``get_parameter``. The handler in ``register_views_exception_handlers``
+    sends the response.
     """
 
     def __init__(self, response: Response):
@@ -268,23 +269,6 @@ def error_405(allowed_methods: list[str] | str) -> Response:
     return legacy_response(
         f"Acceptable methods: {allowed_methods}", media_type="text/plain", status_code=405
     )
-
-
-def default_error_handling(
-    request: Request, methods: list[str] | str, content_type: str
-) -> Response | None:
-    """Port of legacy ``default_error_handling``.
-
-    Returns a 405 if the method is not in METHODS, else a 406 if the client
-    does not accept CONTENT_TYPE, else None.
-    """
-    if isinstance(methods, str):
-        methods = [methods]
-    if request.method not in methods and not ("GET" in methods and request.method == "HEAD"):
-        return error_405(methods)
-    if not accepts_content_type(request, content_type, strict=False):
-        return error_406(content_type)
-    return None
 
 
 class MalformedJsonError(Exception):

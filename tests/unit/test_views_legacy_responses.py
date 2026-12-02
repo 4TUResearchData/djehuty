@@ -1,10 +1,11 @@
-"""Tests for the legacy response helpers in djehuty.views.rendering.
+"""Tests for the legacy response helpers in djehuty.views.rendering, and for
+the guards in djehuty.views.dependencies.
 
 Each test gives the same input to a new helper and to the legacy method it
 copies (djehuty.web.wsgi.WebServer), and checks that both answer the same:
 status, body, Content-Type and the Server header. The tests that do not need
-legacy are in test_views_rendering.py. Delete this file when legacy is
-removed.
+legacy are in test_views_rendering.py and test_views_dependencies.py. Delete
+this file when legacy is removed.
 """
 
 import json
@@ -22,6 +23,8 @@ from werkzeug.wrappers import Request as WerkzeugRequest
 from djehuty.application import create_app
 from djehuty.utils import convenience
 from djehuty.views import rendering
+from djehuty.views.dependencies import require_accepts, require_method
+from djehuty.views.rendering import ViewError
 from djehuty.web.config import config
 from djehuty.web.wsgi import WebServer
 
@@ -156,9 +159,17 @@ def test_error_403_404_and_authorization_failed(legacy, accept):
 @pytest.mark.parametrize("methods", ["POST", ["PUT"], ["GET"]])
 @pytest.mark.parametrize("method", ["GET", "HEAD", "POST", "PUT"])
 @pytest.mark.parametrize("accept", [None, "", "*/*", "text/html", "application/json"])
-def test_default_error_handling(legacy, methods, method, accept):
+def test_method_and_accept_guards(legacy, methods, method, accept):
+    """require_method and then require_accepts answer as legacy's
+    default_error_handling, which does both checks in that order."""
     new, old = _requests(method=method, accept=accept)
-    new_result = rendering.default_error_handling(new, methods, "application/json")
+    allowed = [methods] if isinstance(methods, str) else methods
+    try:
+        require_method(*allowed)(new)
+        require_accepts("application/json")(new)
+        new_result = None
+    except ViewError as error:
+        new_result = error.response
     old_result = legacy.default_error_handling(old, methods, "application/json")
     if old_result is None:
         assert new_result is None

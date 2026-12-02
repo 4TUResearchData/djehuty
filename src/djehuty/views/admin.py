@@ -1,9 +1,13 @@
 """Admin routes (``/admin/*``) on the new FastAPI stack.
 
 Ports of the legacy ``ui_admin_*`` and ``api_admin_*`` handlers: the same
-checks in the same order, and the same answers. What each route changes is
-listed in docs/http-migration-admin-side-effects.md. These routes are kept
-out of the OpenAPI schema.
+checks in the same order, and the same answers. The checks that legacy does
+first (method, Accept, privilege, and the UUID of /admin/impersonate/<id>)
+are guards in each route's decorator, in legacy's order; the checks after
+them stay in the handler. The guards are in ``djehuty.views.dependencies``,
+apart from ``_valid_account_uuid`` below. What each route changes is listed in
+docs/http-migration-admin-side-effects.md. These routes are kept out of the
+OpenAPI schema.
 """
 
 import csv
@@ -24,16 +28,13 @@ from djehuty.services import datacite
 from djehuty.services import email as email_service
 from djehuty.utils.convenience import html_to_plaintext, value_or_none
 from djehuty.utils.rdf import uuid_to_uri
-from djehuty.views.dependencies import require_accepts, require_privilege
+from djehuty.views.dependencies import require_accepts, require_method, require_privilege
 from djehuty.views.rendering import (
     MalformedJsonError,
-    accepts_html,
+    ViewError,
     audit,
     cookie_token,
-    default_error_handling,
     error_400,
-    error_405,
-    error_406,
     error_500,
     get_data,
     get_json,
@@ -307,11 +308,11 @@ def admin_reports_embargoed_datasets(request: Request, db=Depends(get_db)):
 
 
 def _process_quota_request(request: Request, db, quota_request_uuid: str, status: str):
-    """Port of legacy ``__process_quota_request``."""
-    token = cookie_token(request)
-    if not db.may_review_quotas(token):
-        return html_error(request, db, 403)
+    """Port of legacy ``__process_quota_request``, without its privilege check.
 
+    Each route that calls it must have the guard
+    ``require_privilege("may_review_quotas")``.
+    """
     if not validator.is_valid_uuid(quota_request_uuid):
         return error_400(request, db, "Invalid quota request UUID.", "InvalidQuotaRequestUUIError")
 
@@ -340,13 +341,21 @@ def _process_quota_request(request: Request, db, quota_request_uuid: str, status
     return error_500()
 
 
-@router.api_route("/admin/approve-quota-request/{quota_request_uuid}", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/approve-quota-request/{quota_request_uuid}",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_review_quotas"))],
+)
 def admin_approve_quota_request(quota_request_uuid: str, request: Request, db=Depends(get_db)):
     """Implements /admin/approve-quota-request/<id>."""
     return _process_quota_request(request, db, quota_request_uuid, "approved")
 
 
-@router.api_route("/admin/deny-quota-request/{quota_request_uuid}", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/deny-quota-request/{quota_request_uuid}",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_review_quotas"))],
+)
 def admin_deny_quota_request(quota_request_uuid: str, request: Request, db=Depends(get_db)):
     """Implements /admin/deny-quota-request/<id>."""
     return _process_quota_request(request, db, quota_request_uuid, "denied")
@@ -380,16 +389,16 @@ def _merge_summary(account):
     }
 
 
-@router.api_route("/admin/users/merge/preview", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/users/merge/preview",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_method("POST")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_users_merge_preview(request: Request, db=Depends(get_db)):
     """Implements /admin/users/merge/preview."""
-    if request.method != "POST":
-        return error_405(["POST"])
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     try:
         parameters = get_json(request)
     except MalformedJsonError:
@@ -422,17 +431,17 @@ def admin_users_merge_preview(request: Request, db=Depends(get_db)):
     )
 
 
-@router.api_route("/admin/users/merge/execute", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/users/merge/execute",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_method("POST")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_users_merge_execute(request: Request, db=Depends(get_db)):
     """Implements /admin/users/merge/execute."""
-    if request.method != "POST":
-        return error_405(["POST"])
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
-    admin_account = db.account_by_session_token(token)
+    admin_account = db.account_by_session_token(cookie_token(request))
     admin_uuid = value_or_none(admin_account, "uuid")
 
     try:
@@ -490,19 +499,28 @@ def admin_users_merge_execute(request: Request, db=Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 
-@router.api_route("/admin/impersonate/{account_uuid}", methods=ANY_METHOD)
+def _valid_account_uuid(account_uuid: str, request: Request, db=Depends(get_db)) -> None:
+    """Guard: 404 for an ACCOUNT_UUID that is not a UUID.
+
+    Legacy checks it between the Accept check and the privilege check, so
+    it is a guard too.
+    """
+    if not validator.is_valid_uuid(account_uuid):
+        raise ViewError(html_error(request, db, 404))
+
+
+@router.api_route(
+    "/admin/impersonate/{account_uuid}",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(_valid_account_uuid),
+        Depends(require_privilege("may_impersonate")),
+    ],
+)
 def admin_impersonate(account_uuid: str, request: Request, db=Depends(get_db)):
     """Implements /admin/impersonate/<id>."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    if not validator.is_valid_uuid(account_uuid):
-        return html_error(request, db, 404)
-
     token = cookie_token(request)
-    if not db.may_impersonate(token):
-        return html_error(request, db, 403)
-
     response = RedirectResponse("/my/dashboard", status_code=302)
     # /logout uses these two cookies to switch back to the administrator's
     # own session and to send them back to /admin/users.
@@ -522,20 +540,20 @@ def admin_impersonate(account_uuid: str, request: Request, db=Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 
-@router.api_route("/admin/sparql", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/sparql",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_query"))],
+)
 def admin_sparql(request: Request, db=Depends(get_db)):
     """Implements /admin/sparql."""
-    token = cookie_token(request)
-    if not db.may_query(token):
-        return html_error(request, db, 403)
-
     # No "accepts HTML" check, as in legacy.
     if request.method == "GET":
         return render_page(request, db, "admin/sparql.html")
 
     if request.method == "POST":
         query = get_data(request).decode("utf-8")
-        output = db.run_query(query, token)
+        output = db.run_query(query, cookie_token(request))
         return legacy_response(json.dumps(output, indent=True))
 
     return error_500()
@@ -546,25 +564,25 @@ def admin_sparql(request: Request, db=Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 
-@router.api_route("/admin/maintenance/clear-cache", methods=ANY_METHOD)
-def admin_clear_cache(request: Request, db=Depends(get_db)):
+@router.api_route(
+    "/admin/maintenance/clear-cache",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_administer"))],
+)
+def admin_clear_cache(db=Depends(get_db)):
     """Implements /admin/maintenance/clear-cache."""
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     _log.info("Invalidating caches.")
     db.cache.invalidate_all()
     return respond_204()
 
 
-@router.api_route("/admin/maintenance/repair-doi-registrations", methods=ANY_METHOD)
-def admin_repair_doi_registrations(request: Request, db=Depends(get_db)):
+@router.api_route(
+    "/admin/maintenance/repair-doi-registrations",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_administer"))],
+)
+def admin_repair_doi_registrations(db=Depends(get_db)):
     """Implements /admin/maintenance/repair-doi-registrations."""
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     items = db.missing_dois()
     if not items:
         return respond_204()
@@ -598,13 +616,13 @@ def admin_repair_doi_registrations(request: Request, db=Depends(get_db)):
     return respond_204()
 
 
-@router.api_route("/admin/maintenance/remove-website-sessions", methods=ANY_METHOD)
-def admin_remove_website_sessions(request: Request, db=Depends(get_db)):
+@router.api_route(
+    "/admin/maintenance/remove-website-sessions",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_administer"))],
+)
+def admin_remove_website_sessions(db=Depends(get_db)):
     """Implements /admin/maintenance/remove-website-sessions."""
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     expiry_date = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
     if not db.delete_sessions_older_than(expiry_date, "Website login"):
         return error_500("Failed to remove website login sessions.")
@@ -613,14 +631,13 @@ def admin_remove_website_sessions(request: Request, db=Depends(get_db)):
     return respond_204()
 
 
-@router.api_route("/admin/maintenance/recalculate-statistics", methods=ANY_METHOD)
-def admin_recalculate_statistics(request: Request, db=Depends(get_db)):
+@router.api_route(
+    "/admin/maintenance/recalculate-statistics",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_administer", "may_recalculate_statistics"))],
+)
+def admin_recalculate_statistics(db=Depends(get_db)):
     """Implements /admin/maintenance/recalculate-statistics."""
-    token = cookie_token(request)
-    # Both privileges; the second is only asked for when the first is there.
-    if not (db.may_administer(token) and db.may_recalculate_statistics(token)):
-        return html_error(request, db, 403)
-
     if not db.update_view_and_download_counts():
         return error_500("Failed to recalculate statistics.")
 
@@ -628,13 +645,13 @@ def admin_recalculate_statistics(request: Request, db=Depends(get_db)):
     return respond_204()
 
 
-@router.api_route("/admin/maintenance/clear-sessions", methods=ANY_METHOD)
-def admin_clear_sessions(request: Request, db=Depends(get_db)):
+@router.api_route(
+    "/admin/maintenance/clear-sessions",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_administer"))],
+)
+def admin_clear_sessions(db=Depends(get_db)):
     """Implements /admin/maintenance/clear-sessions."""
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     # Logs everyone out, the administrator too.
     _log.info("Invalidating sessions.")
     db.delete_all_sessions()
@@ -647,21 +664,21 @@ def admin_clear_sessions(request: Request, db=Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 
-@router.api_route("/admin/update-published-dataset/search", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/update-published-dataset/search",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_method("POST")),
+        Depends(require_accepts("application/json")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_update_published_dataset_search(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/search.
 
     The search of the embargo, licence, retract and remove-files pages: the
     latest published version of each dataset whose title matches, at most 50.
     """
-    handler = default_error_handling(request, "POST", "application/json")
-    if handler is not None:
-        return handler
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     try:
         parameters = get_json(request)
         search_for = validator.string_value(
@@ -717,20 +734,17 @@ def admin_update_published_dataset_search(request: Request, db=Depends(get_db)):
     return legacy_response(json.dumps(output))
 
 
-@router.api_route("/admin/update-published-dataset/embargos/update", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/update-published-dataset/embargos/update",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_privilege("may_administer")),
+        Depends(require_method("PUT")),
+        Depends(require_accepts("application/json")),
+    ],
+)
 def admin_embargo_update(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/embargos/update."""
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
-    if request.method != "PUT":
-        return error_405(["PUT"])
-
-    handler = default_error_handling(request, "PUT", "application/json")
-    if handler is not None:
-        return handler
-
     try:
         parameters = get_json(request)
         dataset_uuid = validator.string_value(parameters, "dataset_uuid", maximum_length=36)
@@ -861,20 +875,17 @@ def _undo_license_change(
     return legacy_response(json.dumps(body), status_code=502)
 
 
-@router.api_route("/admin/update-published-dataset/license/update", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/update-published-dataset/license/update",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_privilege("may_administer")),
+        Depends(require_method("PUT")),
+        Depends(require_accepts("application/json")),
+    ],
+)
 def admin_license_update(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/license/update."""
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
-    if request.method != "PUT":
-        return error_405(["PUT"])
-
-    handler = default_error_handling(request, "PUT", "application/json")
-    if handler is not None:
-        return handler
-
     try:
         parameters = get_json(request)
         container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
@@ -909,7 +920,7 @@ def admin_license_update(request: Request, db=Depends(get_db)):
             "UnknownLicense",
         )
 
-    admin_account_uuid = value_or_none(db.account_by_session_token(token), "uuid")
+    admin_account_uuid = value_or_none(db.account_by_session_token(cookie_token(request)), "uuid")
 
     # admin_update_license only changes the latest published version, so the
     # lookup asks for that version too.
@@ -954,20 +965,17 @@ def admin_license_update(request: Request, db=Depends(get_db)):
     return respond_204()
 
 
-@router.api_route("/admin/update-published-dataset/retract/execute", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/update-published-dataset/retract/execute",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_privilege("may_administer")),
+        Depends(require_method("PUT")),
+        Depends(require_accepts("application/json")),
+    ],
+)
 def admin_retract_execute(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/retract/execute."""
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
-    if request.method != "PUT":
-        return error_405(["PUT"])
-
-    handler = default_error_handling(request, "PUT", "application/json")
-    if handler is not None:
-        return handler
-
     try:
         parameters = get_json(request)
         container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
@@ -1012,7 +1020,7 @@ def admin_retract_execute(request: Request, db=Depends(get_db)):
             "MultipleVersions",
         )
 
-    admin_uuid = value_or_none(db.account_by_session_token(token), "uuid")
+    admin_uuid = value_or_none(db.account_by_session_token(cookie_token(request)), "uuid")
     if not db.admin_retract_dataset(
         container_uuid, dataset_uuid, admin_uuid, owner_account_uuid=owner_account_uuid
     ):
@@ -1020,21 +1028,21 @@ def admin_retract_execute(request: Request, db=Depends(get_db)):
     return respond_204()
 
 
-@router.api_route("/admin/update-published-dataset/remove-files/versions", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/update-published-dataset/remove-files/versions",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_method("POST")),
+        Depends(require_accepts("application/json")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_remove_files_versions(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/remove-files/versions.
 
     The published versions of a dataset, each with its DOI and number of
     files, so the administrator can pick the version to remove files from.
     """
-    handler = default_error_handling(request, "POST", "application/json")
-    if handler is not None:
-        return handler
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     try:
         parameters = get_json(request)
         container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
@@ -1075,7 +1083,15 @@ def admin_remove_files_versions(request: Request, db=Depends(get_db)):
     return legacy_response(json.dumps(output))
 
 
-@router.api_route("/admin/update-published-dataset/remove-files/files", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/update-published-dataset/remove-files/files",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_method("POST")),
+        Depends(require_accepts("application/json")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_remove_files_files(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/remove-files/files.
 
@@ -1083,14 +1099,6 @@ def admin_remove_files_files(request: Request, db=Depends(get_db)):
     lists the other versions that have the same file: removing it here leaves
     it there.
     """
-    handler = default_error_handling(request, "POST", "application/json")
-    if handler is not None:
-        return handler
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     try:
         parameters = get_json(request)
         container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
@@ -1137,20 +1145,17 @@ def admin_remove_files_files(request: Request, db=Depends(get_db)):
     return legacy_response(json.dumps(output))
 
 
-@router.api_route("/admin/update-published-dataset/remove-files/execute", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/update-published-dataset/remove-files/execute",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_privilege("may_administer")),
+        Depends(require_method("PUT")),
+        Depends(require_accepts("application/json")),
+    ],
+)
 def admin_remove_files_execute(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/remove-files/execute."""
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
-    if request.method != "PUT":
-        return error_405(["PUT"])
-
-    handler = default_error_handling(request, "PUT", "application/json")
-    if handler is not None:
-        return handler
-
     try:
         parameters = get_json(request)
         container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
@@ -1220,7 +1225,7 @@ def admin_remove_files_execute(request: Request, db=Depends(get_db)):
             "UnknownFile",
         )
 
-    admin_uuid = value_or_none(db.account_by_session_token(token), "uuid")
+    admin_uuid = value_or_none(db.account_by_session_token(cookie_token(request)), "uuid")
     removed, failed_file_uuid = db.admin_remove_files_from_version(
         container_uuid,
         dataset_uuid,

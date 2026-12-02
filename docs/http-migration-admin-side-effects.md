@@ -275,7 +275,14 @@ the `error_500` lines, `djehuty.dispatch` for the access line).
 ## Legacy behaviour that is easy to get wrong
 
 **The order of the checks differs per route.** A request that fails two
-checks gets the error of the first one.
+checks gets the error of the first one. In the port, the method, Accept and
+privilege checks are guards in the route's decorator, in the order of the
+table below. The guards are in `djehuty.views.dependencies`, apart from the
+UUID check of `/admin/impersonate/<uuid>` (`_valid_account_uuid` in
+`djehuty.views.admin`): it comes before the privilege, so it is a guard too.
+The checks after the guards stay in the handler: the UUID of a quota request,
+the method of `/admin/sparql` (`GET` shows the page, `POST` runs the query,
+any other method gives `500`) and the body.
 
 | Routes | Order |
 |---|---|

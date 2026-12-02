@@ -33,7 +33,8 @@ convenience.add_logging_level("ACCESS", logging.INFO + 5)
 convenience.add_logging_level("AUDIT", logging.INFO + 6)
 
 ADMIN, QUOTA_REVIEWER, DEPOSITOR = "admin-token", "quota-token", "depositor-token"
-# An administrator who may also recalculate the statistics.
+# An administrator who may also recalculate the statistics, but may not
+# query or impersonate.
 STATS_ADMIN = "stats-admin-token"
 TOKENS = [None, DEPOSITOR, QUOTA_REVIEWER, ADMIN]
 ACCEPTS = [None, "text/html", "application/json"]
@@ -774,7 +775,7 @@ def test_a_merge_clears_the_cache_and_logs(compare, new_db, caplog):
 
 
 @pytest.mark.parametrize("account_uuid", [TO["uuid"], "not-a-uuid"])
-@pytest.mark.parametrize("token", TOKENS)
+@pytest.mark.parametrize("token", TOKENS + [STATS_ADMIN])
 @pytest.mark.parametrize("accept", ACCEPTS + ["", "*/*"])
 def test_impersonate(compare, account_uuid, token, accept):
     """The order of the checks, and the three cookies."""
@@ -827,7 +828,7 @@ QUERY = b'SELECT ?x WHERE { VALUES ?x { "contract-test" } }'
 
 
 @pytest.mark.parametrize("method", OTHER_METHODS + ["POST"])
-@pytest.mark.parametrize("token", [None, DEPOSITOR, ADMIN])
+@pytest.mark.parametrize("token", [None, DEPOSITOR, ADMIN, STATS_ADMIN])
 @pytest.mark.parametrize("accept", ACCEPTS)
 def test_sparql(compare, method, token, accept):
     """The privilege first, then the method: GET shows the page (no HTML
@@ -991,8 +992,8 @@ UPDATE_ACCEPTS = [None, "application/json", "text/html, application/json"]
 
 @pytest.mark.parametrize("path", UPDATE_ROUTES)
 @pytest.mark.parametrize("method", OTHER_METHODS + ["POST"])
-@pytest.mark.parametrize("token", [None, DEPOSITOR, ADMIN])
-@pytest.mark.parametrize("accept", ACCEPTS)
+@pytest.mark.parametrize("token", TOKENS)
+@pytest.mark.parametrize("accept", ACCEPTS + ["", "*/*"])
 def test_update_published_dataset_checks(compare, path, method, token, accept):
     """The lookups check the method, then Accept, then the privilege. The
     changes check the privilege, then the method, then Accept."""
