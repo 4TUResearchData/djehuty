@@ -24,6 +24,7 @@ from djehuty.services import datacite
 from djehuty.services import email as email_service
 from djehuty.utils.convenience import html_to_plaintext, value_or_none
 from djehuty.utils.rdf import uuid_to_uri
+from djehuty.views.dependencies import require_accepts, require_privilege
 from djehuty.views.rendering import (
     MalformedJsonError,
     accepts_html,
@@ -97,165 +98,165 @@ def _export_report_in_format(
 # ---------------------------------------------------------------------------
 
 
-@router.api_route("/admin/quota-requests", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/quota-requests",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_review_quotas")),
+    ],
+)
 def admin_quota_requests(request: Request, db=Depends(get_db)):
     """Implements /admin/quota-requests."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    token = cookie_token(request)
-    if not db.may_review_quotas(token):
-        return html_error(request, db, 403)
-
     quota_requests = db.quota_requests(status="unresolved")
     return render_page(request, db, "admin/quota_requests.html", quota_requests=quota_requests)
 
 
-@router.api_route("/admin/dashboard", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/dashboard",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_dashboard(request: Request, db=Depends(get_db)):
     """Implements /admin/dashboard."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     missing_doi_items = db.missing_dois()
     return render_page(request, db, "admin/dashboard.html", missing_dois=len(missing_doi_items))
 
 
-@router.api_route("/admin/users", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/users",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_users(request: Request, db=Depends(get_db)):
     """Implements /admin/users."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     accounts = db.accounts()
     return render_page(request, db, "admin/users.html", accounts=accounts)
 
 
-@router.api_route("/admin/users/merge", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/users/merge",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_users_merge(request: Request, db=Depends(get_db)):
     """Implements /admin/users/merge."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     return render_page(request, db, "admin/merge_accounts.html")
 
 
-@router.api_route("/admin/exploratory", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/exploratory",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_exploratory(request: Request, db=Depends(get_db)):
     """Implements /admin/exploratory."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     return render_page(request, db, "admin/exploratory.html")
 
 
-@router.api_route("/admin/update-published-dataset", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/update-published-dataset",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_update_published_dataset(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     return render_page(request, db, "admin/update_published_dataset/dashboard.html")
 
 
-@router.api_route("/admin/update-published-dataset/embargos", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/update-published-dataset/embargos",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_embargo(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/embargos."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     return render_page(request, db, "admin/update_published_dataset/embargos.html")
 
 
-@router.api_route("/admin/update-published-dataset/license", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/update-published-dataset/license",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_license(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/license."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     licenses = db.licenses()
     return render_page(
         request, db, "admin/update_published_dataset/license.html", licenses=licenses
     )
 
 
-@router.api_route("/admin/update-published-dataset/retract", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/update-published-dataset/retract",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_retract(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/retract."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     return render_page(request, db, "admin/update_published_dataset/retract.html")
 
 
-@router.api_route("/admin/update-published-dataset/remove-files", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/update-published-dataset/remove-files",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_remove_files(request: Request, db=Depends(get_db)):
     """Implements /admin/update-published-dataset/remove-files."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     return render_page(request, db, "admin/update_published_dataset/remove_files.html")
 
 
-@router.api_route("/admin/reports", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/reports",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_reports(request: Request, db=Depends(get_db)):
     """Implements /admin/reports."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     return render_page(request, db, "admin/reports/dashboard.html")
 
 
-@router.api_route("/admin/reports/restricted_datasets", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/reports/restricted_datasets",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_reports_restricted_datasets(request: Request, db=Depends(get_db)):
     """Implements /admin/reports/restricted_datasets."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     restricted_datasets = db.datasets(
         is_restricted=True, limit=10000, is_latest=True, use_cache=False
     )
@@ -273,16 +274,16 @@ def admin_reports_restricted_datasets(request: Request, db=Depends(get_db)):
     )
 
 
-@router.api_route("/admin/reports/embargoed_datasets", methods=ANY_METHOD)
+@router.api_route(
+    "/admin/reports/embargoed_datasets",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
 def admin_reports_embargoed_datasets(request: Request, db=Depends(get_db)):
     """Implements /admin/reports/embargoed_datasets."""
-    if not accepts_html(request):
-        return error_406("text/html")
-
-    token = cookie_token(request)
-    if not db.may_administer(token):
-        return html_error(request, db, 403)
-
     embargoed_datasets = db.datasets(
         is_embargoed=True, limit=10000, is_latest=True, use_cache=False
     )

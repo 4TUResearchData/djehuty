@@ -176,16 +176,31 @@ def test_page(legacy, new, path, token, accept):
     _assert_same(*_both(legacy, new, "GET", path, token=token, accept=accept))
 
 
+# A visitor who gets the page, the 403 page, the 403 JSON and the 406.
+VISITORS = [
+    (ADMIN, "text/html"),
+    (DEPOSITOR, "text/html"),
+    (None, None),
+    (ADMIN, "application/json"),
+]
+
+
 @pytest.mark.parametrize("path", PAGES)
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"])
-def test_page_answers_every_method(legacy, new, path, method):
-    _assert_same(*_both(legacy, new, method, path, token=ADMIN, accept="text/html"))
+@pytest.mark.parametrize("token, accept", VISITORS)
+def test_page_answers_every_method(legacy, new, path, method, token, accept):
+    _assert_same(*_both(legacy, new, method, path, token=token, accept=accept))
 
 
 @pytest.mark.parametrize("path", PAGES)
-def test_head(legacy, new, path):
-    old, response = _both(legacy, new, "HEAD", path, token=ADMIN, accept="text/html")
-    assert response.status_code == old.status_code == 200
+@pytest.mark.parametrize("token, accept", VISITORS)
+def test_head(legacy, new, path, token, accept):
+    """The same status and headers. The dispatcher leaves out the body."""
+    old, response = _both(legacy, new, "HEAD", path, token=token, accept=accept)
+    assert response.status_code == old.status_code
+    assert response.headers.get("content-type") == old.headers.get("Content-Type")
+    assert response.headers.get("server") == old.headers.get("Server")
+    assert _cors_headers(response.headers) == _cors_headers(old.headers)
 
 
 # Paths under /admin/ that no route has: a made-up one, known paths with a

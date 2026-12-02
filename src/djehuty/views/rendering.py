@@ -45,7 +45,8 @@ templates = Jinja2Templates(env=_env)
 class ViewError(Exception):
     """Raise this to answer with RESPONSE straight away.
 
-    Used by the review dependencies and by ``get_json``. The handler in
+    Used by the guards in ``djehuty.views.dependencies``, by the review
+    dependencies, and by ``get_json`` and ``get_parameter``. The handler in
     ``register_views_exception_handlers`` sends the response.
     """
 
@@ -53,7 +54,7 @@ class ViewError(Exception):
         self.response = response
 
 
-def _accepts_content_type(request: Request, content_type: str, strict: bool = True) -> bool:
+def accepts_content_type(request: Request, content_type: str, strict: bool = True) -> bool:
     """Faithful port of legacy ``accepts_content_type``.
 
     A missing ``Accept`` header counts as ``*/*`` (so ``not strict``); an empty
@@ -72,7 +73,7 @@ def _accepts_content_type(request: Request, content_type: str, strict: bool = Tr
 
 def accepts_html(request: Request, strict: bool = False) -> bool:
     """Port of legacy ``accepts_html``."""
-    return _accepts_content_type(request, "text/html", strict=strict)
+    return accepts_content_type(request, "text/html", strict=strict)
 
 
 def _cookie(request: Request, name: str) -> str | None:
@@ -216,7 +217,7 @@ def legacy_response(
 
 def html_error(request: Request, db, status_code: int) -> Response:
     """Port of legacy ``error_403``/``error_404``: HTML page or JSON by Accept."""
-    if _accepts_content_type(request, "text/html", strict=True):
+    if accepts_content_type(request, "text/html", strict=True):
         template = "404.html" if status_code == 404 else "403.html"
         return render_page(request, db, template, status_code=status_code)
     message = "This resource does not exist." if status_code == 404 else "Not allowed."
@@ -225,7 +226,7 @@ def html_error(request: Request, db, status_code: int) -> Response:
 
 def html_authorization_failed(request: Request, db) -> Response:
     """Port of legacy ``error_authorization_failed`` (403)."""
-    if _accepts_content_type(request, "text/html", strict=True):
+    if accepts_content_type(request, "text/html", strict=True):
         return render_page(request, db, "403.html", status_code=403)
     body = {"message": "Invalid or unknown session token", "code": "InvalidSessionToken"}
     return legacy_response(json.dumps(body), status_code=403)
@@ -257,7 +258,7 @@ def error_400(request: Request, db, message: str, code: str | int) -> Response:
     CODE is a name such as ``"InvalidUuid"``, or the number 400 (some handlers).
     """
     errors = {"message": message, "code": code}
-    if _accepts_content_type(request, "text/html", strict=True):
+    if accepts_content_type(request, "text/html", strict=True):
         return render_page(request, db, "400.html", status_code=400, message=errors)
     return legacy_response(json.dumps(errors), status_code=400)
 
@@ -281,7 +282,7 @@ def default_error_handling(
         methods = [methods]
     if request.method not in methods and not ("GET" in methods and request.method == "HEAD"):
         return error_405(methods)
-    if not _accepts_content_type(request, content_type, strict=False):
+    if not accepts_content_type(request, content_type, strict=False):
         return error_406(content_type)
     return None
 
