@@ -62,7 +62,7 @@ def _resolve_readable(db, dataset_id, account):
 
     A session that owns or collaborates on a draft reads the draft. Everyone
     else, anonymous callers included, reads the latest published version.
-    This allows bots to query publically avaliable data.
+    This allows bots to query publicly avaliable data.
     """
     if account:
         try:
