@@ -36,10 +36,13 @@ class _Db:
     def account_by_session_token(self, token):
         return {"tok": {"uuid": "owner-1"}, "other": {"uuid": "other-2"}}.get(token)
 
-    def datasets(self, is_published=True, account_uuid=None, **kwargs):
+    def datasets(self, is_published=True, is_latest=None, account_uuid=None, **kwargs):
         if is_published is False:
             return [DRAFT] if account_uuid == "owner-1" else []
-        return [PUBLISHED] if self.published else []
+        if is_published is None and is_latest is None:
+            # without a version filter, the draft can be found too
+            return [DRAFT]
+        return [PUBLISHED] if self.published and is_latest else []
 
     def references(self, item_uri=None, **kwargs):
         return REFERENCES[item_uri]
