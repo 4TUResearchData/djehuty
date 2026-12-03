@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://djehuty.4tu.nl/community/index.html</loc>
-    <lastmod>2026-12-03T10:40:16.048Z</lastmod>
+    <loc>https://djehuty.4tu.nl/community/calendar/index.html</loc>
+    <lastmod>2026-12-03T13:10:28.810Z</lastmod>
   </url>
   <url>
     <loc>https://djehuty.4tu.nl/community/community-hour/index.html</loc>
-    <lastmod>2026-12-03T10:40:16.048Z</lastmod>
-  </url>
-  <url>
-    <loc>https://djehuty.4tu.nl/community/calendar/index.html</loc>
-    <lastmod>2026-12-03T10:40:16.048Z</lastmod>
-  </url>
-  <url>
-    <loc>https://djehuty.4tu.nl/community/about.html</loc>
-    <lastmod>2026-12-03T10:40:16.048Z</lastmod>
+    <lastmod>2026-12-03T13:10:28.810Z</lastmod>
   </url>
   <url>
     <loc>https://djehuty.4tu.nl/community/contribute.html</loc>
-    <lastmod>2026-12-03T10:40:16.048Z</lastmod>
+    <lastmod>2026-12-03T13:10:28.810Z</lastmod>
+  </url>
+  <url>
+    <loc>https://djehuty.4tu.nl/community/about.html</loc>
+    <lastmod>2026-12-03T13:10:28.809Z</lastmod>
+  </url>
+  <url>
+    <loc>https://djehuty.4tu.nl/community/index.html</loc>
+    <lastmod>2026-12-03T13:10:28.810Z</lastmod>
   </url>
 </urlset>
