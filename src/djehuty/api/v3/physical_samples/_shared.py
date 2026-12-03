@@ -109,58 +109,6 @@ def _editable_physical_sample_draft(db, container_uuid, account_uuid):
         return None
 
 
-def _author_list_from_request_input(db, parameters, created_by=None):
-    """Return ``(authors, errors)`` as a list of rdflib URIRefs.
-
-    Resolves existing author UUIDs and creates new author records, faithful to
-    the legacy ``__author_list_from_request_input``. ``errors`` is None on
-    success.
-    """
-    from rdflib import URIRef
-
-    from djehuty.utils.rdf import uuid_to_uri
-    from djehuty.web import validator
-
-    errors: list = []
-    records = validator.array_value(parameters, "authors", error_list=errors)
-    if errors:
-        return None, errors
-    if records is None:
-        return [], None
-
-    authors = []
-    for record in records:
-        author_uuid = validator.string_value(record, "uuid", 0, 36, False)
-        if author_uuid and not validator.is_valid_uuid(author_uuid):
-            return None, [{"field_name": "author.uuid", "message": "Invalid UUID for author."}]
-        if author_uuid:
-            authors.append(URIRef(uuid_to_uri(author_uuid, "author")))
-            continue
-
-        record = {
-            "full_name": validator.string_value(record, "name", 0, 255, False, errors),
-            "first_name": validator.string_value(record, "first_name", 0, 255, True, errors),
-            "last_name": validator.string_value(record, "last_name", 0, 255, True, errors),
-            "email": validator.string_value(record, "email", 0, 255, False, errors),
-            "orcid_id": validator.string_value(record, "orcid_id", 0, 38, False, errors),
-            "job_title": validator.string_value(record, "job_title", 0, 255, False, errors),
-            "is_active": False,
-            "is_public": True,
-            "created_by": created_by,
-        }
-        if record["full_name"] is None:
-            record["full_name"] = f"{record['first_name']} {record['last_name']}"
-        if errors:
-            return None, errors
-
-        new_uuid = db.insert_author(**record)
-        if new_uuid is None:
-            return None, [{"field_name": "authors", "message": "Unable to create author record."}]
-        authors.append(URIRef(uuid_to_uri(new_uuid, "author")))
-
-    return authors, None
-
-
 def _category_list_from_request_input(db, parameters):
     """Return ``(categories, errors)`` from a request body's ``categories``.
 

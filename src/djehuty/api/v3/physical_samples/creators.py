@@ -13,6 +13,7 @@ from djehuty.api.exceptions import (
     NotFoundError,
 )
 from djehuty.api.models.physical_samples import PhysicalSampleCreatorRecord
+from djehuty.api.services.request_lists import author_list_from_request_input
 from djehuty.api.v3._shared import _err, _ok, _req
 from djehuty.api.v3.physical_samples._shared import (
     ERR_FORBIDDEN,
@@ -21,7 +22,6 @@ from djehuty.api.v3.physical_samples._shared import (
     ERR_VALIDATION_LIST,
     CreatorId,
     PhysicalSampleId,
-    _author_list_from_request_input,
     _editable_physical_sample_draft,
 )
 from djehuty.web import formatter
@@ -38,7 +38,7 @@ _CREATOR_EXAMPLE = {
     "is_editable": True,
 }
 
-# Either a JSON object creating new authors, or an array of existing author UUIDs.
+# Either a JSON object with new or existing authors, or an array of existing author UUIDs.
 _CREATORS_BODY_SCHEMA = {
     "oneOf": [
         {
@@ -49,6 +49,11 @@ _CREATORS_BODY_SCHEMA = {
                     "items": {
                         "type": "object",
                         "properties": {
+                            "uuid": {
+                                "type": "string",
+                                "maxLength": 36,
+                                "description": "An existing author; other fields are ignored.",
+                            },
                             "first_name": {"type": "string", "maxLength": 255},
                             "last_name": {"type": "string", "maxLength": 255},
                             "name": {
@@ -60,7 +65,10 @@ _CREATORS_BODY_SCHEMA = {
                             "orcid_id": {"type": "string", "maxLength": 38},
                             "job_title": {"type": "string", "maxLength": 255},
                         },
-                        "required": ["first_name", "last_name"],
+                        "anyOf": [
+                            {"required": ["uuid"]},
+                            {"required": ["first_name", "last_name"]},
+                        ],
                     },
                 }
             },
@@ -109,8 +117,11 @@ def list_creators(
     "/physical-samples/{container_uuid}/creators",
     summary="Add creators to a physical sample",
     description=(
-        "Accepts either a JSON object with an `authors` list (creating new author "
-        "records and appending them) or a JSON array of existing author UUIDs."
+        "Accepts either a JSON object with an `authors` list or a JSON array of existing "
+        "author UUIDs. An `authors` entry is the `uuid` of an existing author or the "
+        "details of a new one. A new author with the email or ORCID of an active author "
+        "reuses that author, and a creator already on the sample is not added again. "
+        "The array form appends without that check."
     ),
     status_code=204,
     openapi_extra=_req(_CREATORS_BODY_SCHEMA),
@@ -156,14 +167,18 @@ def add_creators(
     account_uuid = account["uuid"]
     try:
         if isinstance(body, dict):
-            authors, errors = _author_list_from_request_input(db, body, created_by=account_uuid)
+            authors, errors = author_list_from_request_input(body, db, account_uuid)
             if errors:
                 raise InvalidInputError(errors, "ValidationFailed")
             item = _editable_physical_sample_draft(db, container_uuid, account_uuid)
             if item is None:
                 raise NotFoundError()
             existing = db.physical_sample_creators(container_uuid, account_uuid)
-            creators = [URIRef(uuid_to_uri(c["uuid"], "author")) for c in existing] + authors
+            creators = list(
+                dict.fromkeys(
+                    [URIRef(uuid_to_uri(c["uuid"], "author")) for c in existing] + authors
+                )
+            )
             if not db.update_item_list(item["sample_uuid"], account_uuid, creators, "creators"):
                 return Response(status_code=500)
             return Response(status_code=204)

@@ -233,7 +233,7 @@ function add_author (author_uuid, container_uuid) {
         type:        "POST",
         contentType: "application/json",
         accept:      "application/json",
-        data:        JSON.stringify([author_uuid]),
+        data:        JSON.stringify({ "authors": [{ "uuid": author_uuid }] }),
     }).done(function () {
         render_authors (container_uuid);
         jQuery("#authors").val("");
