@@ -4095,7 +4095,7 @@
           "V3 / Physical samples / Creators"
         ],
         "summary": "Add creators to a physical sample",
-        "description": "Accepts either a JSON object with an `authors` list (creating new author records and appending them) or a JSON array of existing author UUIDs.",
+        "description": "Accepts either a JSON object with an `authors` list or a JSON array of existing author UUIDs. An `authors` entry is the `uuid` of an existing author or the details of a new one. A new author with the email or ORCID of an active author reuses that author, and a creator already on the sample is not added again. The array form appends without that check.",
         "operationId": "add_creators_v3_physical_samples__container_uuid__creators_post",
         "security": [
           {
@@ -4129,6 +4129,11 @@
                         "items": {
                           "type": "object",
                           "properties": {
+                            "uuid": {
+                              "type": "string",
+                              "maxLength": 36,
+                              "description": "An existing author; other fields are ignored."
+                            },
                             "first_name": {
                               "type": "string",
                               "maxLength": 255
@@ -4155,9 +4160,18 @@
                               "maxLength": 255
                             }
                           },
-                          "required": [
-                            "first_name",
-                            "last_name"
+                          "anyOf": [
+                            {
+                              "required": [
+                                "uuid"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "first_name",
+                                "last_name"
+                              ]
+                            }
                           ]
                         }
                       }
