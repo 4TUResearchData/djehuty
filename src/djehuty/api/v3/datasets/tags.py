@@ -8,7 +8,7 @@ from djehuty.api.exceptions import InvalidInputError
 from djehuty.api.models.common import ErrorResponse
 from djehuty.api.permissions import enforce_collaborative_permissions
 from djehuty.api.v3._shared import _ok
-from djehuty.api.v3.datasets._shared import DatasetId, _resolve_any_dataset, _resolve_dataset
+from djehuty.api.v3.datasets._shared import DatasetId, _resolve_dataset, _resolve_readable
 from djehuty.web import formatter
 
 router = APIRouter(tags=["V3 / Datasets / Tags"])
@@ -21,12 +21,8 @@ _TAGS_EXAMPLE = ["climate", "oceanography"]
     summary="List dataset tags",
     responses={200: _ok("The dataset's tags", _TAGS_EXAMPLE)},
 )
-def list_tags(
-    dataset_id: DatasetId, db=Depends(get_db), account: dict | None = Depends(get_current_account)
-):
-    dataset = _resolve_any_dataset(db, dataset_id, account)
-    if account:
-        enforce_collaborative_permissions(db, account["uuid"], dataset, "dataset", "metadata_read")
+def list_tags(dataset_id: DatasetId, account=Depends(get_current_account), db=Depends(get_db)):
+    dataset = _resolve_readable(db, dataset_id, account)
     tags = db.tags(item_uri=dataset["uri"])
     return JSONResponse(content=[formatter.format_tag_record(t) for t in tags])
 

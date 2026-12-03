@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import Path
 
 from djehuty.api.exceptions import NotFoundError
+from djehuty.api.permissions import enforce_collaborative_permissions
 from djehuty.utils.convenience import html_to_plaintext
 
 DatasetId = Annotated[
@@ -17,31 +18,6 @@ DatasetId = Annotated[
         )
     ),
 ]
-
-
-def _resolve_any_dataset(db, dataset_id, account=None):
-    """Resolve a dataset by ID/UUID, checking auth if available."""
-    account_uuid = account["uuid"] if account else None
-    try:
-        try:
-            numeric_id = int(dataset_id)
-            return db.datasets(
-                dataset_id=numeric_id,
-                account_uuid=account_uuid,
-                is_published=None,
-                is_latest=None,
-                limit=1,
-            )[0]
-        except (ValueError, TypeError):
-            return db.datasets(
-                container_uuid=str(dataset_id),
-                account_uuid=account_uuid,
-                is_published=None,
-                is_latest=None,
-                limit=1,
-            )[0]
-    except (IndexError, AttributeError) as error:
-        raise NotFoundError() from error
 
 
 def _resolve_dataset(db, dataset_id, account_uuid, is_under_review=None):
@@ -64,6 +40,38 @@ def _resolve_dataset(db, dataset_id, account_uuid, is_under_review=None):
             )[0]
     except (IndexError, AttributeError) as error:
         raise NotFoundError() from error
+
+
+def _resolve_published(db, dataset_id):
+    """Resolve the latest published version of a dataset by ID/UUID."""
+    try:
+        try:
+            return db.datasets(
+                dataset_id=int(dataset_id), is_published=True, is_latest=True, limit=1
+            )[0]
+        except (ValueError, TypeError):
+            return db.datasets(
+                container_uuid=str(dataset_id), is_published=True, is_latest=True, limit=1
+            )[0]
+    except (IndexError, AttributeError) as error:
+        raise NotFoundError() from error
+
+
+def _resolve_readable(db, dataset_id, account):
+    """Resolve the version of a dataset that ACCOUNT may read.
+
+    A session that owns or collaborates on a draft reads the draft. Everyone
+    else, anonymous callers included, reads the latest published version.
+    This allows bots to query publicly avaliable data.
+    """
+    if account:
+        try:
+            dataset = _resolve_dataset(db, dataset_id, account["uuid"])
+        except NotFoundError:
+            return _resolve_published(db, dataset_id)
+        enforce_collaborative_permissions(db, account["uuid"], dataset, "dataset", "metadata_read")
+        return dataset
+    return _resolve_published(db, dataset_id)
 
 
 def _build_search_query(search_for, search_operator, search_scope):
