@@ -8,6 +8,7 @@ from djehuty.api.exceptions import ForbiddenError, InvalidInputError, NotFoundEr
 from djehuty.api.permissions import enforce_collaborative_permissions
 from djehuty.api.services.article_service import ArticleService
 from djehuty.api.v2.account.articles._shared import _ok, require_article_permission
+from djehuty.services import file_names
 from djehuty.web import formatter
 from djehuty.web.config import config
 
@@ -71,6 +72,33 @@ def get_private_article_file(
 @router.post(
     "/articles/{dataset_id}/files",
     summary="Register a file or link",
+    description=(
+        "Record a file or a link in a draft article (dataset). This only "
+        "records the file's details: it does not upload the file's content.\n\n"
+        "To record a file, send:\n"
+        "- ``name``: the file's name (required)\n"
+        "- ``size``: the file's size in bytes (required)\n"
+        "- ``md5``: the file's MD5 checksum (optional). djehuty also "
+        "calculates its own checksum from the file's content.\n\n"
+        "To record a link instead, send only ``link``: the web address of "
+        "the file.\n\n"
+        "The response gives the address of the new record in ``location``.\n\n"
+        "The ``name`` may include folders, separated by ``/``, such as "
+        "``raw/microscopy/image1.tif``. A Windows path with ``\\`` works too: "
+        "``raw\\microscopy\\image1.tif`` is stored as "
+        "``raw/microscopy/image1.tif``. The whole name, folders included, can "
+        "be up to 255 characters long. djehuty removes empty and ``.`` "
+        "folders, so ``/raw//./image1.tif`` is stored as ``raw/image1.tif``.\n\n"
+        "The request is refused with ``InvalidFileName`` when the name:\n"
+        "- is empty\n"
+        "- ends with a folder instead of a file, such as ``raw/``\n"
+        "- has ``..`` as a folder or file name, such as ``../image1.tif``\n"
+        "- contains control characters, such as a line break or a tab\n\n"
+        "The request is refused with ``FileNameConflict`` when a file and a "
+        "folder in the dataset would have the same name. For example, a file "
+        "called ``raw`` and a file called ``raw/image1.tif`` cannot both "
+        "exist, because ``raw`` would be both a file and a folder."
+    ),
 )
 def create_article_file(
     dataset_id: str,
@@ -98,14 +126,18 @@ def create_article_file(
                 download_url=link,
             )
         else:
+            supplied_md5 = validator.string_value(body, "md5", 32, 32)
+            name = file_names.normalize(validator.string_value(body, "name", 0, 255, True))
+            size = validator.integer_value(body, "size", 0, pow(2, 63), True)
+            file_names.check_for_clash(db, dataset["uri"], account["uuid"], name)
             file_id = db.insert_file(
                 dataset_uri=dataset["uri"],
                 account_uuid=account["uuid"],
                 is_link_only=False,
                 upload_token=token,
-                supplied_md5=validator.string_value(body, "md5", 32, 32),
-                name=validator.string_value(body, "name", 0, 255, True),
-                size=validator.integer_value(body, "size", 0, pow(2, 63), True),
+                supplied_md5=supplied_md5,
+                name=name,
+                size=size,
             )
 
         if file_id is None:
@@ -119,6 +151,8 @@ def create_article_file(
         )
     except validator.ValidationError as error:
         raise InvalidInputError(error.message, error.code) from error
+    except file_names.InvalidFileNameError as error:
+        raise InvalidInputError(str(error), error.code) from error
 
 
 @router.delete(

@@ -185,6 +185,12 @@ stored in the knowledge graph while the file contents are stored on a
 filesystem. The location of the file data is tracked via the
 `djht:filesystem_location` property.
 
+A file's folders are part of its `djht:name`, separated by `/`, such as
+`raw/microscopy/image1.tif`. There is no separate record for a folder. When a
+file is added, djehuty also reads `\` as a folder separator, so a Windows
+path such as `raw\microscopy\image1.tif` is stored as
+`raw/microscopy/image1.tif`.
+
 ![](figures/file.svg)
 
 *Figure: The RDF pattern for a `djht:File`.*
