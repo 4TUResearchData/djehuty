@@ -591,3 +591,11 @@ class TestVersionNumbering:
         assert _retract(db) is True
         assert self._publish(db) is True
         assert db.highest_version(CONTAINER) == len(VERSIONS) + 1
+
+    def test_publishing_clears_the_previous_latest_flag(self, db):
+        _seed_container(db, CONTAINER, VERSIONS, draft=DRAFT, older_are_latest=False)
+        assert _retract(db, VERSIONS[-1:]) is True
+        assert _flag_is_set(db, VERSIONS[1], "is_latest")
+        assert self._publish(db) is True
+        assert not _ask(db, f"<{_dataset_uri(VERSIONS[1])}> <{DJHT['is_latest']}> ?v .")
+        assert _ask(db, f"<{_dataset_uri(DRAFT)}> <{DJHT['is_latest']}> ?v .")
