@@ -417,6 +417,24 @@ def test_folder_tree():
     assert "base_name" not in files[1]
 
 
+def test_folder_tree_opens_the_top_levels_only(monkeypatch):
+    monkeypatch.setattr(file_names, "OPEN_LEVELS", 3)
+    top = file_names.folder_tree([{"name": "a/b/c/d/e/deep.txt"}, {"name": "z/top.txt"}])
+    a, z = top["folders"]
+    (b,) = a["folders"]
+    (c,) = b["folders"]
+    (d,) = c["folders"]
+    (e,) = d["folders"]
+    assert [(folder["name"], folder["depth"], folder["open"]) for folder in (a, b, c, d, e, z)] == [
+        ("a", 1, True),
+        ("b", 2, True),
+        ("c", 3, True),
+        ("d", 4, False),
+        ("e", 5, False),
+        ("z", 1, True),
+    ]
+
+
 def test_folder_tree_shows_a_file_and_a_folder_with_the_same_name():
     top = file_names.folder_tree([{"name": "raw"}, {"name": "raw/image1.tif"}])
     assert [record["base_name"] for record in top["files"]] == ["raw"]
@@ -464,6 +482,15 @@ def test_the_file_list_shows_files_in_their_folders():
     assert 'href="/file/c/1">README.md</a>' in html
     assert "1,200 bytes" in html
     assert html.index("<summary>docs") < html.index("<summary>raw") < html.index("<summary>deeper")
+
+
+def test_the_file_list_opens_the_top_levels_only(monkeypatch):
+    monkeypatch.setattr(file_names, "OPEN_LEVELS", 3)
+    html = _file_list([{"uuid": "1", "name": "a/b/c/d/deep.txt"}])
+    # 'a', 'b' and 'c' start open, 'd' starts closed
+    assert html.count("<details open>") == 3
+    assert html.count("<details>") == 1
+    assert html.index("<summary>c ") < html.index("<details>") < html.index("<summary>d ")
 
 
 def test_the_file_list_shows_a_file_without_a_name():

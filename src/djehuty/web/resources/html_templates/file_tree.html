@@ -1,12 +1,13 @@
 {#- The files of a dataset in their folders, as list items.
 
     FOLDER comes from file_names.folder_tree: its files and its
-    sub-folders, which open and close with <details>. Each file shows its
+    sub-folders, which open and close with <details>. Folders near the top
+    start open: see file_names.OPEN_LEVELS. Each file shows its
     own name, and a file in a folder its full name when hovered. -#}
 {%- macro file_list(folder, container_uuid) %}
 {%- for sub in folder.folders %}
             <li class="folder">
-              <details>
+              <details{% if sub.open %} open{% endif %}>
                 <summary>{{sub.name}} <span class="count">({{sub.count}} {{"file" if sub.count == 1 else "files"}})</span></summary>
                 <ul>
 {{- file_list(sub, container_uuid) }}

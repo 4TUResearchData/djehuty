@@ -4,7 +4,8 @@ Folder tests: datasets whose files are in folders.
 Covers:
     - Upload a folder with the "select a folder" button
     - A file named like a folder is refused, and the page says why
-    - The dataset page shows the files in folders that open and close
+    - The dataset page shows the files in folders that open and close,
+      with the top levels open
     - A single file downloads under its own name
     - The "download all files" ZIP keeps the folders
 """
@@ -24,8 +25,9 @@ FOLDER_FILES = {
     "survey/README.md": b"About this survey\n",
     "survey/raw/notes.txt": b"Field notes\n",
     "survey/raw/microscopy/image1.txt": b"Not really an image\n",
+    "survey/raw/microscopy/day2/image2.txt": b"Not really an image either\n",
 }
-IMAGE = "survey/raw/microscopy/image1.txt"
+DEEP_IMAGE = "survey/raw/microscopy/day2/image2.txt"
 
 
 @pytest.fixture()
@@ -97,19 +99,21 @@ class TestFolders:
 
         files = page.locator("#files")
         expect(files.locator("h3")).to_have_text(f"Files ({len(FOLDER_FILES)})")
+        # Folders 3 levels deep or less start open (file_names.OPEN_LEVELS)
         image = files.get_by_role("link", name="image1.txt", exact=True)
-        expect(image).to_be_hidden()
-        for folder_name in ("survey", "raw", "microscopy"):
-            files.locator("summary", has_text=folder_name).click()
+        deep_image = files.get_by_role("link", name="image2.txt", exact=True)
         expect(image).to_be_visible()
-        expect(image).to_have_attribute("title", IMAGE)
+        expect(deep_image).to_be_hidden()
+        files.locator("summary", has_text="day2").click()
+        expect(deep_image).to_be_visible()
+        expect(deep_image).to_have_attribute("title", DEEP_IMAGE)
         screenshot(page, "dataset-page-folders-open")
 
         with page.expect_download() as download_info:
-            image.click()
+            deep_image.click()
         download = download_info.value
-        assert download.suggested_filename == "image1.txt"
-        assert Path(download.path()).read_bytes() == FOLDER_FILES[IMAGE]
+        assert download.suggested_filename == "image2.txt"
+        assert Path(download.path()).read_bytes() == FOLDER_FILES[DEEP_IMAGE]
 
     def test_zip_keeps_the_folders(self, dataset_with_folder):
         """The 'download all files' ZIP has the files in their folders."""

@@ -10,6 +10,8 @@ import unicodedata
 # Control characters, unpaired surrogates, and line and paragraph separators
 _REFUSED_CATEGORIES = {"Cc", "Cs", "Zl", "Zp"}
 
+OPEN_LEVELS = 3
+
 
 class InvalidFileNameError(ValueError):
     """Raised for a file name that cannot be stored."""
@@ -107,8 +109,15 @@ def base_name(name):
     return parts[-1]
 
 
-def _new_folder(name):
-    return {"name": name, "count": 0, "files": [], "folders": {}}
+def _new_folder(name, depth):
+    return {
+        "name": name,
+        "depth": depth,
+        "open": depth <= OPEN_LEVELS,
+        "count": 0,
+        "files": [],
+        "folders": {},
+    }
 
 
 def _sorted_folders(folder):
@@ -123,19 +132,22 @@ def folder_tree(files):
 
     Returns the top folder. A folder is a dictionary with its 'files', in
     the order given, and its sub-'folders', sorted by name. Every folder
-    has a 'count' of the files inside it, at any depth, and a sub-folder
-    also has its 'name'. Each file record is copied with a 'base_name':
-    its own name without its folders. A file and a folder may share a
-    name, as names stored before such clashes were refused may: both are
-    shown.
+    has a 'count' of the files inside it, at any depth. A sub-folder also
+    has its 'name', its 'depth' (1 for a folder at the top) and whether
+    it starts 'open': it does when it is at most OPEN_LEVELS deep. Each
+    file record is copied with a 'base_name': its own name without its
+    folders. A file and a folder may share a name, as names stored before
+    such clashes were refused may: both are shown.
     """
-    top = _new_folder(None)
+    top = _new_folder(None, 0)
     for record in files:
         *folder_names, own_name = _parts(record.get("name")) or [record.get("name") or ""]
         folder = top
         folder["count"] += 1
         for folder_name in folder_names:
-            folder = folder["folders"].setdefault(folder_name, _new_folder(folder_name))
+            if folder_name not in folder["folders"]:
+                folder["folders"][folder_name] = _new_folder(folder_name, folder["depth"] + 1)
+            folder = folder["folders"][folder_name]
             folder["count"] += 1
         folder["files"].append({**record, "base_name": own_name})
     return _sorted_folders(top)
