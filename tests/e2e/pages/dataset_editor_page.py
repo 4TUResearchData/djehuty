@@ -110,6 +110,22 @@ class DatasetEditorPage(BasePage):
         # Wait for Dropzone's AJAX re-render to finish before the next upload
         self.page.wait_for_load_state("networkidle")
 
+    def upload_folder(self, folder_path: str, expected_count: int):
+        """Upload a folder with the "select a folder" button.
+
+        Args:
+            folder_path: Path to the folder to upload, with its subfolders.
+            expected_count: Expected total file count after this upload.
+        """
+        self.page.locator("#select-folder").wait_for(state="visible")
+        with self.page.expect_file_chooser() as fc_info:
+            self.page.locator("#select-folder").click()
+        fc_info.value.set_files(folder_path)
+        self.page.locator(f"table#files tbody tr:nth-child({expected_count})").wait_for(
+            state="visible", timeout=60000
+        )
+        self.page.wait_for_load_state("networkidle")
+
     def get_file_rows(self):
         """Return the locator for all file rows in the files table."""
         return self.page.locator("table#files tbody tr")
