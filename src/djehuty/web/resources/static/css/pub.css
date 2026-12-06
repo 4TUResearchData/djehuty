@@ -20,6 +20,9 @@
 #wrapper #content #funding .funder_name { display: block; color: #999 }
 #wrapper #content #files .size  { display: inline-block; width:120px; font-size:12px; color: #999; text-align:right; margin-right:5px }
 #wrapper #content #files .md5   { font-size: 75%;  color: #333; font-family: monospace; margin: auto 1em auto 1em; }
+#wrapper #content #files li.folder > details > ul { margin-left: 1.5em }
+#wrapper #content #files summary { cursor: pointer }
+#wrapper #content #files summary .count { font-size: 75%; color: #666 }
 #wrapper #content #metadata #left_column  { width: 65%; margin-bottom:10px }
 #wrapper #content #metadata #right_column { float: right; width: 33%; margin-bottom:10px }
 #wrapper #content .warning      { background-color: #ff0 }

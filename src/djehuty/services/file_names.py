@@ -83,3 +83,59 @@ def check_for_clash(db, dataset_uri, account_uuid, name):
         raise FileNameConflictError(
             "A file and a folder in the same dataset must not share a name."
         )
+
+
+def _parts(name):
+    """Return the folders and the file's own name in NAME, as a list.
+
+    Empty and '.' parts are left out, so names stored before names were
+    checked, such as '/raw//image1.tif', still give 'raw' and 'image1.tif'.
+    """
+    return [part for part in (name or "").split("/") if part not in ("", ".")]
+
+
+def base_name(name):
+    """Return the file's own name: NAME without its folders.
+
+    'raw/microscopy/image1.tif' gives 'image1.tif'. A name without a usable
+    last part, as some names stored before names were checked, is returned
+    unchanged.
+    """
+    parts = _parts(name)
+    if not parts or parts[-1] == "..":
+        return name
+    return parts[-1]
+
+
+def _new_folder(name):
+    return {"name": name, "count": 0, "files": [], "folders": {}}
+
+
+def _sorted_folders(folder):
+    """Turn the sub-folders of FOLDER into a list sorted by name, at every depth."""
+    by_name = sorted(folder["folders"].items(), key=lambda item: (item[0].lower(), item[0]))
+    folder["folders"] = [_sorted_folders(sub) for _, sub in by_name]
+    return folder
+
+
+def folder_tree(files):
+    """Arrange FILES, records with a 'name', in their folders, for display.
+
+    Returns the top folder. A folder is a dictionary with its 'files', in
+    the order given, and its sub-'folders', sorted by name. Every folder
+    has a 'count' of the files inside it, at any depth, and a sub-folder
+    also has its 'name'. Each file record is copied with a 'base_name':
+    its own name without its folders. A file and a folder may share a
+    name, as names stored before such clashes were refused may: both are
+    shown.
+    """
+    top = _new_folder(None)
+    for record in files:
+        *folder_names, own_name = _parts(record.get("name")) or [record.get("name") or ""]
+        folder = top
+        folder["count"] += 1
+        for folder_name in folder_names:
+            folder = folder["folders"].setdefault(folder_name, _new_folder(folder_name))
+            folder["count"] += 1
+        folder["files"].append({**record, "base_name": own_name})
+    return _sorted_folders(top)

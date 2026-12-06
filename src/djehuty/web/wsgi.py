@@ -5848,6 +5848,7 @@ class WebServer:
                                        authors=authors,
                                        contributors = contributors,
                                        files=files,
+                                       file_tree=file_names.folder_tree (files),
                                        files_size=files_size,
                                        services=services,
                                        tags=tags,
@@ -6536,13 +6537,14 @@ class WebServer:
                 return self.error_500 ("File download failed due to missing metadata.")
 
             self.__log_download_event (request, dataset["container_uuid"])
+            download_name = file_names.base_name (metadata["name"])
             if isinstance (file_path, s3.S3DownloadStreamer):
-                return self.__s3_download_response (request, file_path, metadata["name"])
+                return self.__s3_download_response (request, file_path, download_name)
             return send_file (file_path,
                               request.environ,
                               "application/octet-stream",
                               as_attachment=True,
-                              download_name=metadata["name"])
+                              download_name=download_name)
         except PermissionError:
             return self.error_403 (request, ("Back-end has no permission to "
                                              f"access file {file_path}."))

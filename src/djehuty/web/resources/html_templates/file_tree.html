@@ -1,0 +1,27 @@
+{#- The files of a dataset in their folders, as list items.
+
+    FOLDER comes from file_names.folder_tree: its files and its
+    sub-folders, which open and close with <details>. Each file shows its
+    own name, and a file in a folder its full name when hovered. -#}
+{%- macro file_list(folder, container_uuid) %}
+{%- for sub in folder.folders %}
+            <li class="folder">
+              <details>
+                <summary>{{sub.name}} <span class="count">({{sub.count}} {{"file" if sub.count == 1 else "files"}})</span></summary>
+                <ul>
+{{- file_list(sub, container_uuid) }}
+                </ul>
+              </details>
+            </li>
+{%- endfor %}
+{%- for file in folder.files %}
+            <li>
+              {%- if "size" in file %}<span class="size">{{'{:,}'.format(file.size)}} bytes</span>{%- endif %}<!--
+              --><span class="md5">MD5:<code>{{file.computed_md5}}</code></span><!--
+              {%- if file.handle is defined and file.handle is not none %}
+              --><a href="https://hdl.handle.net/{{file.handle}}"><img src="/static/images/handle-logo.png" class="handle-icon" alt="Handle" /></a><!--
+              {%- endif %}
+              --><a class="corporate-identity" href="/file/{{container_uuid}}/{{file.uuid}}"{% if file.name and file.name != file.base_name %} title="{{file.name}}"{% endif %}>{{file.base_name or "unnamed file"}}</a>
+            </li>
+{%- endfor %}
+{%- endmacro %}

@@ -2,18 +2,23 @@
 
 Covers the file_names service that checks such names, and the routes that
 store them: the v3 upload and the v2 file registration, on the new and the
-legacy stack.
+legacy stack. Also covers how the dataset page shows the folders, and the
+name a downloaded file is saved under.
 """
 
 import logging
 
+import jinja2
 import pytest
 from fastapi.testclient import TestClient
+from werkzeug.http import parse_options_header
 from werkzeug.test import Client
+from werkzeug.wrappers import Response
 
 from djehuty.application import create_app
 from djehuty.services import file_names
 from djehuty.utils import convenience
+from djehuty.web import s3
 from djehuty.web.config import config
 from djehuty.web.wsgi import WebServer
 
@@ -359,3 +364,184 @@ def test_register_refuses_a_file_that_is_also_a_folder(stack):
     assert response.status_code == 400
     assert _json(response)["code"] == "FileNameConflict"
     assert db.inserted == []
+
+
+# ---------------------------------------------------------------------------
+# The service: a file's own name, and the folder tree
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("image1.tif", "image1.tif"),
+        ("raw/microscopy/image1.tif", "image1.tif"),
+        # Names stored before names were checked
+        ("/raw//./image1.tif", "image1.tif"),
+        ("raw/", "raw"),
+        ("raw/..", "raw/.."),
+        ("/", "/"),
+        ("", ""),
+        (None, None),
+    ],
+)
+def test_base_name(name, expected):
+    assert file_names.base_name(name) == expected
+
+
+def test_folder_tree():
+    files = [
+        {"uuid": "1", "name": "README.md"},
+        {"uuid": "2", "name": "Results/microscopy/image1.tif"},
+        {"uuid": "3", "name": "data/table.csv"},
+        {"uuid": "4", "name": "Results/notes.txt"},
+        {"uuid": "5", "name": "Results/microscopy/image2.tif"},
+    ]
+    top = file_names.folder_tree(files)
+
+    assert top["count"] == 5
+    assert [record["base_name"] for record in top["files"]] == ["README.md"]
+    # Folders are sorted by name, whatever their case
+    assert [folder["name"] for folder in top["folders"]] == ["data", "Results"]
+    results = top["folders"][1]
+    assert results["count"] == 3
+    assert [record["base_name"] for record in results["files"]] == ["notes.txt"]
+    (microscopy,) = results["folders"]
+    # Files keep the order they were given in
+    assert [(record["uuid"], record["base_name"]) for record in microscopy["files"]] == [
+        ("2", "image1.tif"),
+        ("5", "image2.tif"),
+    ]
+    # The records are copied with all their fields
+    assert microscopy["files"][0]["name"] == "Results/microscopy/image1.tif"
+    assert "base_name" not in files[1]
+
+
+def test_folder_tree_shows_a_file_and_a_folder_with_the_same_name():
+    top = file_names.folder_tree([{"name": "raw"}, {"name": "raw/image1.tif"}])
+    assert [record["base_name"] for record in top["files"]] == ["raw"]
+    assert [folder["name"] for folder in top["folders"]] == ["raw"]
+
+
+def test_folder_tree_copes_with_names_stored_before_names_were_checked():
+    top = file_names.folder_tree(
+        [{"name": "/raw//./image1.tif"}, {"name": ""}, {"name": None}, {"uuid": "no-name"}]
+    )
+    (raw,) = top["folders"]
+    assert (raw["name"], raw["count"]) == ("raw", 1)
+    assert [record["base_name"] for record in raw["files"]] == ["image1.tif"]
+    assert [record["base_name"] for record in top["files"]] == ["", "", ""]
+
+
+# ---------------------------------------------------------------------------
+# The dataset page: the file list in its folders
+# ---------------------------------------------------------------------------
+
+
+def _file_list(files):
+    """Render the dataset page's file list with the legacy stack's own Jinja setup."""
+    template = WebServer().jinja.from_string(
+        '{% from "file_tree.html" import file_list %}<ul>{{ file_list(tree, "c") }}</ul>'
+    )
+    return template.render(tree=file_names.folder_tree(files))
+
+
+def test_the_file_list_shows_files_in_their_folders():
+    html = _file_list(
+        [
+            {"uuid": "1", "name": "README.md", "size": 1200},
+            {"uuid": "2", "name": "raw/image1.tif"},
+            {"uuid": "3", "name": "raw/image2.tif"},
+            {"uuid": "4", "name": "raw/deeper/notes.txt"},
+            {"uuid": "5", "name": "docs/manual.pdf"},
+        ]
+    )
+    # A folder opens and closes, and says how many files it holds
+    assert '<summary>raw <span class="count">(3 files)</span></summary>' in html
+    assert '<summary>docs <span class="count">(1 file)</span></summary>' in html
+    # A file shows its own name, and a file in a folder its full name when hovered
+    assert 'href="/file/c/2" title="raw/image1.tif">image1.tif</a>' in html
+    assert 'href="/file/c/1">README.md</a>' in html
+    assert "1,200 bytes" in html
+    assert html.index("<summary>docs") < html.index("<summary>raw") < html.index("<summary>deeper")
+
+
+def test_the_file_list_shows_a_file_without_a_name():
+    html = _file_list([{"uuid": "no-name"}])
+    assert 'href="/file/c/no-name">unnamed file</a>' in html
+
+
+def test_the_dataset_page_shows_the_file_list():
+    """The dataset page passes the tree to the file list, and keeps the ZIP link."""
+    files = [{"uuid": "1", "name": "README.md"}, {"uuid": "2", "name": "raw/image1.tif"}]
+    jinja = WebServer().jinja.overlay(undefined=jinja2.ChainableUndefined)
+    html = jinja.get_template("dataset.html").render(
+        item={"container_uuid": "c", "version": 1},
+        versions=[{"version": 1}],
+        files=files,
+        file_tree=file_names.folder_tree(files),
+        files_size=12,
+        member="other",
+        member_url_name="other",
+    )
+    start = html.index('<div id="files">')
+    files_html = html[start : html.index('<div id="download-all-files-message">', start)]
+    assert '<summary>raw <span class="count">(1 file)</span></summary>' in files_html
+    assert 'href="/file/c/2" title="raw/image1.tif">image1.tif</a>' in files_html
+    assert 'href="/file/c/1">README.md</a>' in files_html
+    assert 'href="/ndownloader/items/c/versions/1">download all files (zip)</a>' in files_html
+
+
+def test_the_file_list_shows_names_as_text():
+    html = _file_list([{"uuid": "1", "name": "<b>folder<b>/<img src=x onerror=alert(1)>.txt"}])
+    assert "<b>" not in html and "<img" not in html
+    assert "<summary>&lt;b&gt;folder&lt;b&gt; " in html
+    assert "&lt;img src=x onerror=alert(1)&gt;.txt</a>" in html
+
+
+# ---------------------------------------------------------------------------
+# Downloading a single file
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def download(monkeypatch):
+    """Yield a function that downloads a file with NAME, stored at PATH, from the legacy stack."""
+
+    def get(name, path):
+        record = {"container_uuid": CONTAINER_UUID, "name": name}
+        monkeypatch.setattr(
+            WebServer,
+            "_WebServer__accessible_files_for_dataset",
+            lambda self, *args, **kwargs: (dict(DATASET), dict(record)),
+        )
+        monkeypatch.setattr(WebServer, "_WebServer__filesystem_location", lambda self, info: path)
+        monkeypatch.setattr(WebServer, "_WebServer__log_download_event", lambda *args: None)
+        server = WebServer()
+        server.db = _Db()
+        return Client(server).get(f"/file/{CONTAINER_UUID}/{FILE_UUID}")
+
+    return get
+
+
+def test_a_download_is_saved_under_the_file_s_own_name(download, tmp_path):
+    path = tmp_path / "stored"
+    path.write_bytes(b"hello\n")
+    response = download("raw/microscopy/image1.tif", str(path))
+    assert response.status_code == 200
+    disposition = parse_options_header(response.headers["Content-Disposition"])
+    assert disposition == ("attachment", {"filename": "image1.tif"})
+    assert response.get_data() == b"hello\n"
+
+
+def test_a_download_from_s3_is_saved_under_the_file_s_own_name(download, monkeypatch):
+    names = []
+
+    def s3_response(self, request, streamer, name):
+        names.append(name)
+        return Response("from s3")
+
+    monkeypatch.setattr(WebServer, "_WebServer__s3_download_response", s3_response)
+    response = download("raw/microscopy/image1.tif", object.__new__(s3.S3DownloadStreamer))
+    assert response.get_data() == b"from s3"
+    assert names == ["image1.tif"]
