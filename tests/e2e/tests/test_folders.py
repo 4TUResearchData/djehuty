@@ -77,7 +77,7 @@ class TestFolders:
         (single / "survey").write_bytes(b"A file named like the folder\n")
 
         with page.expect_file_chooser() as fc_info:
-            page.locator("form#dropzone-field").click()
+            page.locator("#choose-files").click()
         fc_info.value.set_files(str(single / "survey"))
 
         expect(page.locator("#message")).to_contain_text(

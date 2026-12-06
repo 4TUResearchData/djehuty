@@ -42,8 +42,7 @@ jQuery(document).ready(function (){
 {%- endfor %}
     activate ("{{container_uuid}}", permissions, function() {
 {%- if article.is_shared_with_me and not permissions.metadata_edit %}
-    // folder upload follows the permission to edit files, like the drop area.
-    jQuery("#content-wrapper :input").not("#select-folder, #folder-input").prop("disabled", "disabled").css("background", "#EEE");
+    jQuery("#content-wrapper :input").not("#choose-files, #select-folder, #folder-input").prop("disabled", "disabled").css("background", "#EEE");
     jQuery(".ql-editor").prop("contenteditable", false).css("background", "#EEE");
     jQuery(".upload-container").css("background", "#EEE");
 {%- endif %}
@@ -54,7 +53,6 @@ jQuery(document).ready(function (){
 {%- if storage_maintenance %}
     jQuery(".upload-container").after('<div style="padding: .5em; margin-bottom: 1em; text-align: left" class="notice-box">File uploads are temporarily unavailable while storage is under maintenance.</div>');
     jQuery(".upload-container").hide();
-    jQuery("#folder-upload").hide();
     jQuery("#api-upload").hide();
     jQuery("#git-publish-field").after('<div style="padding: .5em; margin-bottom: 1em; text-align: left" class="notice-box">Publishing source code through Git is temporarily unavailable while storage is under maintenance.</div>');
     jQuery("#git-publish-field").hide();
@@ -79,8 +77,10 @@ jQuery(document).ready(function (){
     text-align: center;
     color: #333;
 }
-.upload-container:hover { cursor: pointer; }
 .upload-container p { font-size: 1.2em; }
+#dropzone-field .dz-message { line-height: normal; margin: 1.25em 0; }
+#dropzone-field .drop-title { margin-bottom: .75em; }
+#dropzone-field .dz-message .form-button { margin: .25em .5em; font-family: inherit; font-size: 12pt; }
 .file-incomplete-warning { font-style: italic; color: red; }
 .file-size {
     background: #fffaea;
@@ -206,6 +206,7 @@ table#files tbody tr td:nth-child(3) { width: 15px; text-align: right; }
 .thumbnail-inactive label { border: 2pt solid #aaa; opacity: 0.5; }
 .thumbnail-active label { border: 2pt solid #f49120; opacity: 1.0; }
 #api-upload { text-align: left; }
+#api-upload > p:first-child { text-align: center; }
 #api-upload pre { font-size: 0.9em; white-space: pre-wrap; overflow-wrap: anywhere; }
 #api-upload-fold { display: none; }
 .no-margin { margin: 0em; padding: 0em; }
@@ -568,11 +569,15 @@ git push {{site_shorttag}} --tags</pre>
   </div>
   {% endif %}
 <form id="dropzone-field" class="upload-container dropzone" action="/v3/datasets/{{container_uuid}}/upload" method="post">
+  <div class="dz-message">
+    <div class="drop-title">Drop files or folders here to upload</div>
+    <button type="button" id="choose-files" class="form-button corporate-identity-standard-button">Choose files</button>
+    <span id="folder-upload"><button type="button" id="select-folder" class="form-button corporate-identity-standard-button">Choose a folder</button></span>
+  </div>
   <div class="fallback">
     <input type="file" name="file" id="file" aria-label="Upload file" multiple="">
   </div>
 </form>
-  <p id="folder-upload">Or <button type="button" id="select-folder" class="link-button">select a folder</button> to upload it with all its files and subfolders.</p>
   <input type="file" id="folder-input" webkitdirectory multiple hidden>
   <div id="api-upload">
     <p>Or <a id="api-upload-toggle" href="#">upload from another computer or server</a>.</p>

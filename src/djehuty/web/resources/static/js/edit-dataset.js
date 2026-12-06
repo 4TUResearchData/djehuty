@@ -857,7 +857,8 @@ function render_files_for_dataset (dataset_uuid, fileUploader) {
                 jQuery("#files tbody").append(row);
                 number_of_files += 1;
             }
-            jQuery("#remove-all-files").text(`Remove all ${number_of_files} files.`);
+            jQuery("#remove-all-files").text(number_of_files === 1 ?
+                "Remove the file." : `Remove all ${number_of_files} files.`);
             jQuery("#files").show();
             jQuery("#files-table-actions").show();
             render_files_for_thumbnail (dataset_uuid);
@@ -1311,7 +1312,8 @@ function activate (dataset_uuid, permissions=null, callback=jQuery.noop) {
             autoQueue:         true,
             ignoreHiddenFiles: false,
             disablePreviews:   false,
-            dictDefaultMessage: "Drop files or folders here to upload",
+            // Only the button opens the file picker; the whole area takes drops.
+            clickable:         "#choose-files",
             renameFile: function (file) {
                 return file.fullPath || file.webkitRelativePath || file.name;
             },

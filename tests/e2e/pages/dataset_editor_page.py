@@ -100,7 +100,7 @@ class DatasetEditorPage(BasePage):
         # The dropzone form must be visible (requires "Dataset deposit" record type)
         self.page.locator("form#dropzone-field").wait_for(state="visible")
         with self.page.expect_file_chooser() as fc_info:
-            self.page.locator("form#dropzone-field").click()
+            self.page.locator("#choose-files").click()
         fc_info.value.set_files(file_path)
         # Wait for the expected number of rows to appear in the files table.
         # Use a longer timeout because S3 uploads can be slow in CI.
