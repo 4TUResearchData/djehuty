@@ -307,6 +307,16 @@ a:hover {
     text-decoration: underline;
 }
 a.underline { text-decoration: underline !important; }
+.link-button {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #000000;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.link-button:hover { color: #666666; }
 #description pre {
     border: none;
     background: #f9f9f9;

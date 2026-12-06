@@ -3,7 +3,7 @@
 <script src="/static/js/jquery-3.6.0.min.js"></script>
 <script src="/static/js/quill.min.js"></script>
 <script src="/static/js/utils.js?cache=1744290797"></script>
-<script src="/static/js/edit-dataset.js?cache=1747131610"></script>
+<script src="/static/js/edit-dataset.js?cache=1796492534"></script>
 <script src="/static/js/dropzone.min.js"></script>
 <script nonce="{{nonce}}">
 Dropzone.autoDiscover = false;
@@ -42,7 +42,8 @@ jQuery(document).ready(function (){
 {%- endfor %}
     activate ("{{container_uuid}}", permissions, function() {
 {%- if article.is_shared_with_me and not permissions.metadata_edit %}
-    jQuery("#content-wrapper :input").prop("disabled", "disabled").css("background", "#EEE");
+    // folder upload follows the permission to edit files, like the drop area.
+    jQuery("#content-wrapper :input").not("#select-folder, #folder-input").prop("disabled", "disabled").css("background", "#EEE");
     jQuery(".ql-editor").prop("contenteditable", false).css("background", "#EEE");
     jQuery(".upload-container").css("background", "#EEE");
 {%- endif %}
@@ -53,6 +54,7 @@ jQuery(document).ready(function (){
 {%- if storage_maintenance %}
     jQuery(".upload-container").after('<div style="padding: .5em; margin-bottom: 1em; text-align: left" class="notice-box">File uploads are temporarily unavailable while storage is under maintenance.</div>');
     jQuery(".upload-container").hide();
+    jQuery("#folder-upload").hide();
     jQuery("#api-upload").hide();
     jQuery("#git-publish-field").after('<div style="padding: .5em; margin-bottom: 1em; text-align: left" class="notice-box">Publishing source code through Git is temporarily unavailable while storage is under maintenance.</div>');
     jQuery("#git-publish-field").hide();
@@ -570,11 +572,14 @@ git push {{site_shorttag}} --tags</pre>
     <input type="file" name="file" id="file" aria-label="Upload file" multiple="">
   </div>
 </form>
+  <p id="folder-upload">Or <button type="button" id="select-folder" class="link-button">select a folder</button> to upload it with all its files and subfolders.</p>
+  <input type="file" id="folder-input" webkitdirectory multiple hidden>
   <div id="api-upload">
     <p>Or <a id="api-upload-toggle" href="#">upload from another computer or server</a>.</p>
     <div id="api-upload-fold" class="options-wrapper">
       <p>Files can also be uploaded through an API call for which a copy/pasteable example is displayed here:</p>
       <pre>curl --http1.1 -X POST "{{base_url}}/v3/datasets/{{container_uuid}}/upload" -H 'Accept: application/json' -H 'Authorization: token {{api_token}}' -F "file=@<strong>path/to/your/file/here</strong>"</pre>
+      <p>To put the file in a folder, add <code>;filename=</code> followed by the folders and the file name, separated by <code>/</code>. For example, <code>-F "file=@image1.tif;filename=raw/microscopy/image1.tif"</code> uploads <code>image1.tif</code> into the folder <code>raw/microscopy</code>.</p>
       <p>The displayed token is valid until you log out. However, the token can be any token generated from the <a href="/my/dashboard">Dashboard</a> using the <a href="/my/sessions/new">Create API token</a> button.</p>
     </div>
   </div>

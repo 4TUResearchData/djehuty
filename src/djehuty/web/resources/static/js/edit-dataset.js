@@ -1311,6 +1311,10 @@ function activate (dataset_uuid, permissions=null, callback=jQuery.noop) {
             autoQueue:         true,
             ignoreHiddenFiles: false,
             disablePreviews:   false,
+            dictDefaultMessage: "Drop files or folders here to upload",
+            renameFile: function (file) {
+                return file.fullPath || file.webkitRelativePath || file.name;
+            },
             init: function() {
                 $(window).on('beforeunload', function() {
                     if (fileUploader.getUploadingFiles().length > 0 ||
@@ -1332,7 +1336,8 @@ function activate (dataset_uuid, permissions=null, callback=jQuery.noop) {
                     let rejected_files = fileUploader.getRejectedFiles();
                     for (let rejected of rejected_files) {
                         if (rejected.status == "error") {
-                            show_message ("failure", `<p>Failed to upload '${rejected.upload.filename}'.</p>`);
+                            show_message ("failure", jQuery("<p/>").text(
+                                `Failed to upload '${rejected.upload.filename}'.`));
                         }
                     }
                     render_files_for_dataset (dataset_uuid, fileUploader);
@@ -1342,12 +1347,35 @@ function activate (dataset_uuid, permissions=null, callback=jQuery.noop) {
                 fileUploader.removeFile(file);
             },
             error: function(file, message) {
-                show_message ("failure",
-                              (`<p>Failed to upload ${file.upload.filename}:` +
-                               ` ${message.message}</p>`));
+                let reason = (typeof message === "string") ? message : message?.message;
+                let text   = `Failed to upload ${file.upload.filename}`;
+                show_message ("failure", jQuery("<p/>").text(
+                    reason ? `${text}: ${reason}` : `${text}.`));
             }
         });
         if (!permissions.data_edit) { fileUploader.disable(); }
+
+        let folder_input = document.getElementById("folder-input");
+        if (folder_input !== null) {
+            if (!permissions.data_edit || !("webkitdirectory" in folder_input)) {
+                jQuery("#folder-upload").hide();
+            }
+            jQuery("#select-folder").on("click", function (event) {
+                stop_event_propagation (event);
+                folder_input.click();
+            });
+            jQuery(folder_input).on("change", function () {
+                if (folder_input.files.length === 0) {
+                    show_message ("failure", jQuery("<p/>").text(
+                        "The folder you selected has no files to upload."));
+                }
+                for (let file of folder_input.files) {
+                    fileUploader.addFile (file);
+                }
+                // Allow selecting the same folder again.
+                folder_input.value = "";
+            });
+        }
 
         jQuery("input[name='record_type']").change(function () {
             toggle_record_type ();
