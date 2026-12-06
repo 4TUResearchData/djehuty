@@ -110,7 +110,7 @@ class DatasetEditorPage(BasePage):
         # Wait for Dropzone's AJAX re-render to finish before the next upload
         self.page.wait_for_load_state("networkidle")
 
-    def upload_folder(self, folder_path: str, expected_count: int):
+    def upload_folder(self, folder_path: str, expected_count: int) -> None:
         """Upload a folder with the "select a folder" button.
 
         Args:

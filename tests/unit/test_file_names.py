@@ -376,7 +376,8 @@ def test_register_refuses_a_file_that_is_also_a_folder(stack):
     [
         ("image1.tif", "image1.tif"),
         ("raw/microscopy/image1.tif", "image1.tif"),
-        # Names stored before names were checked
+        # Odd names: empty and '.' parts are skipped, and a name without a
+        # usable last part comes back unchanged
         ("/raw//./image1.tif", "image1.tif"),
         ("raw/", "raw"),
         ("raw/..", "raw/.."),

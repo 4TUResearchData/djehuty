@@ -12,6 +12,7 @@ Covers:
 
 import io
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -41,7 +42,7 @@ def folder(tmp_path: Path) -> str:
 
 
 @pytest.fixture()
-def dataset_with_folder(authenticated_page: Page, folder: str):
+def dataset_with_folder(authenticated_page: Page, folder: str) -> Iterator[DatasetEditorPage]:
     """Create a draft dataset, upload the folder, and yield the editor.
 
     Tears down by deleting the dataset after the test.

@@ -6,6 +6,7 @@ Each web stack turns ``InvalidFileNameError`` into its own 400 response.
 """
 
 import unicodedata
+from collections.abc import Iterable
 
 # Control characters, unpaired surrogates, and line and paragraph separators
 _REFUSED_CATEGORIES = {"Cc", "Cs", "Zl", "Zp"}
@@ -25,7 +26,7 @@ class FileNameConflictError(InvalidFileNameError):
     code = "FileNameConflict"
 
 
-def normalize(name):
+def normalize(name: str | None) -> str:
     """Return NAME tidied up, or raise InvalidFileNameError.
 
     The name is first put in Unicode NFC form, so the checks below see
@@ -55,7 +56,7 @@ def normalize(name):
     return "/".join(parts)
 
 
-def clashing_name(name, existing_names):
+def clashing_name(name: str, existing_names: Iterable[str | None]) -> str | None:
     """Return the first of EXISTING_NAMES that NAME clashes with, or None.
 
     Two names clash when the whole of one name is a folder in the other,
@@ -75,7 +76,7 @@ def clashing_name(name, existing_names):
     return None
 
 
-def check_for_clash(db, dataset_uri, account_uuid, name):
+def check_for_clash(db, dataset_uri: str, account_uuid: str, name: str) -> None:
     """Raise FileNameConflictError when NAME clashes with a file of the dataset.
 
     The message does not repeat the other file's name.
@@ -87,7 +88,7 @@ def check_for_clash(db, dataset_uri, account_uuid, name):
         )
 
 
-def _parts(name):
+def _parts(name: str | None) -> list[str]:
     """Return the folders and the file's own name in NAME, as a list.
 
     Empty and '.' parts are left out, so names stored before names were
@@ -96,12 +97,11 @@ def _parts(name):
     return [part for part in (name or "").split("/") if part not in ("", ".")]
 
 
-def base_name(name):
+def base_name(name: str | None) -> str | None:
     """Return the file's own name: NAME without its folders.
 
     'raw/microscopy/image1.tif' gives 'image1.tif'. A name without a usable
-    last part, as some names stored before names were checked, is returned
-    unchanged.
+    last part, such as '/', is returned unchanged.
     """
     parts = _parts(name)
     if not parts or parts[-1] == "..":
@@ -109,7 +109,7 @@ def base_name(name):
     return parts[-1]
 
 
-def _new_folder(name, depth):
+def _new_folder(name: str | None, depth: int) -> dict:
     return {
         "name": name,
         "depth": depth,
@@ -120,14 +120,14 @@ def _new_folder(name, depth):
     }
 
 
-def _sorted_folders(folder):
+def _sorted_folders(folder: dict) -> dict:
     """Turn the sub-folders of FOLDER into a list sorted by name, at every depth."""
     by_name = sorted(folder["folders"].items(), key=lambda item: (item[0].lower(), item[0]))
     folder["folders"] = [_sorted_folders(sub) for _, sub in by_name]
     return folder
 
 
-def folder_tree(files):
+def folder_tree(files: Iterable[dict]) -> dict:
     """Arrange FILES, records with a 'name', in their folders, for display.
 
     Returns the top folder. A folder is a dictionary with its 'files', in
@@ -136,8 +136,8 @@ def folder_tree(files):
     has its 'name', its 'depth' (1 for a folder at the top) and whether
     it starts 'open': it does when it is at most OPEN_LEVELS deep. Each
     file record is copied with a 'base_name': its own name without its
-    folders. A file and a folder may share a name, as names stored before
-    such clashes were refused may: both are shown.
+    folders. A file and a folder can share a name if they were stored
+    before such clashes were refused: both are shown.
     """
     top = _new_folder(None, 0)
     for record in files:
