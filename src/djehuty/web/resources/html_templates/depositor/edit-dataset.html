@@ -585,7 +585,9 @@ git push {{site_shorttag}} --tags</pre>
     <div id="api-upload-fold" class="options-wrapper">
       <p>Files can also be uploaded through an API call for which a copy/pasteable example is displayed here:</p>
       <pre>curl --http1.1 -X POST "{{base_url}}/v3/datasets/{{container_uuid}}/upload" -H 'Accept: application/json' -H 'Authorization: token {{api_token}}' -F "file=@<strong>path/to/your/file/here</strong>"</pre>
-      <p>To put the file in a folder, add <code>;filename=</code> followed by the folders and the file name, separated by <code>/</code>. For example, <code>-F "file=@image1.tif;filename=raw/microscopy/image1.tif"</code> uploads <code>image1.tif</code> into the folder <code>raw/microscopy</code>.</p>
+      <p>To upload the file into a folder, add <code>;filename=</code> and the name it should get, with its folders, just before the last <code>"</code>:</p>
+      <pre>curl --http1.1 -X POST "{{base_url}}/v3/datasets/{{container_uuid}}/upload" -H 'Accept: application/json' -H 'Authorization: token {{api_token}}' -F "file=@<strong>path/to/your/file/here</strong>;filename=<strong>raw/microscopy/image1.tif</strong>"</pre>
+      <p>This puts the file in the folder <code>raw/microscopy</code>, named <code>image1.tif</code>. Separate folders with <code>/</code>. Each command uploads one file, so to upload a whole folder, run it once for each file in it.</p>
       <p>The displayed token is valid until you log out. However, the token can be any token generated from the <a href="/my/dashboard">Dashboard</a> using the <a href="/my/sessions/new">Create API token</a> button.</p>
     </div>
   </div>
