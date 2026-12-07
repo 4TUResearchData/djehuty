@@ -17,10 +17,12 @@ import re
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from io import StringIO
+from typing import Any, cast
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
+from fastapi.routing import APIRoute
 from werkzeug.routing import Map, RequestRedirect
 from werkzeug.sansio.utils import get_host
 
@@ -61,7 +63,11 @@ ANY_METHOD = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE
 
 
 def _export_report_in_format(
-    request: Request, db, report_name: str, report_data: list, report_format: str
+    request: Request,
+    db: SparqlInterface,
+    report_name: str,
+    report_data: list[Any],
+    report_format: str,
 ) -> Response:
     """Port of legacy ``__export_report_in_format``."""
     if not report_data:
@@ -70,10 +76,10 @@ def _export_report_in_format(
     if report_format == "csv":
         if isinstance(report_data, list) and isinstance(report_data[0], dict):
             # The rows can have different keys, so collect all of them.
-            fieldnames = set()
+            keys = set()
             for row in report_data:
-                fieldnames.update(row.keys())
-            fieldnames = sorted(fieldnames)
+                keys.update(row.keys())
+            fieldnames = sorted(keys)
         else:
             return error_400(request, db, "Report data's format is unknown", 400)
 
@@ -108,7 +114,7 @@ def _export_report_in_format(
         Depends(require_privilege("may_review_quotas")),
     ],
 )
-def admin_quota_requests(request: Request, db=Depends(get_db)):
+def admin_quota_requests(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/quota-requests."""
     quota_requests = db.quota_requests(status="unresolved")
     return render_page(request, db, "admin/quota_requests.html", quota_requests=quota_requests)
@@ -122,7 +128,7 @@ def admin_quota_requests(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_dashboard(request: Request, db=Depends(get_db)):
+def admin_dashboard(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/dashboard."""
     missing_doi_items = db.missing_dois()
     return render_page(request, db, "admin/dashboard.html", missing_dois=len(missing_doi_items))
@@ -136,7 +142,7 @@ def admin_dashboard(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_users(request: Request, db=Depends(get_db)):
+def admin_users(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/users."""
     accounts = db.accounts()
     return render_page(request, db, "admin/users.html", accounts=accounts)
@@ -150,7 +156,7 @@ def admin_users(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_users_merge(request: Request, db=Depends(get_db)):
+def admin_users_merge(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/users/merge."""
     return render_page(request, db, "admin/merge_accounts.html")
 
@@ -163,7 +169,7 @@ def admin_users_merge(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_exploratory(request: Request, db=Depends(get_db)):
+def admin_exploratory(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/exploratory."""
     return render_page(request, db, "admin/exploratory.html")
 
@@ -176,7 +182,9 @@ def admin_exploratory(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_update_published_dataset(request: Request, db=Depends(get_db)):
+def admin_update_published_dataset(
+    request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
     """Implements /admin/update-published-dataset."""
     return render_page(request, db, "admin/update_published_dataset/dashboard.html")
 
@@ -189,7 +197,7 @@ def admin_update_published_dataset(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_embargo(request: Request, db=Depends(get_db)):
+def admin_embargo(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/update-published-dataset/embargos."""
     return render_page(request, db, "admin/update_published_dataset/embargos.html")
 
@@ -202,7 +210,7 @@ def admin_embargo(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_license(request: Request, db=Depends(get_db)):
+def admin_license(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/update-published-dataset/license."""
     licenses = db.licenses()
     return render_page(
@@ -218,7 +226,7 @@ def admin_license(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_retract(request: Request, db=Depends(get_db)):
+def admin_retract(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/update-published-dataset/retract."""
     return render_page(request, db, "admin/update_published_dataset/retract.html")
 
@@ -231,7 +239,7 @@ def admin_retract(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_remove_files(request: Request, db=Depends(get_db)):
+def admin_remove_files(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/update-published-dataset/remove-files."""
     return render_page(request, db, "admin/update_published_dataset/remove_files.html")
 
@@ -244,7 +252,7 @@ def admin_remove_files(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_reports(request: Request, db=Depends(get_db)):
+def admin_reports(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/reports."""
     return render_page(request, db, "admin/reports/dashboard.html")
 
@@ -257,7 +265,9 @@ def admin_reports(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_reports_restricted_datasets(request: Request, db=Depends(get_db)):
+def admin_reports_restricted_datasets(
+    request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
     """Implements /admin/reports/restricted_datasets."""
     restricted_datasets = db.datasets(
         is_restricted=True, limit=10000, is_latest=True, use_cache=False
@@ -284,7 +294,9 @@ def admin_reports_restricted_datasets(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_reports_embargoed_datasets(request: Request, db=Depends(get_db)):
+def admin_reports_embargoed_datasets(
+    request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
     """Implements /admin/reports/embargoed_datasets."""
     embargoed_datasets = db.datasets(
         is_embargoed=True, limit=10000, is_latest=True, use_cache=False
@@ -358,7 +370,9 @@ def admin_deny_quota_request(
 # ---------------------------------------------------------------------------
 
 
-def _lookup_account_for_merge(db, email):
+def _lookup_account_for_merge(
+    db: SparqlInterface, email: object
+) -> tuple[dict[str, Any] | None, str | None]:
     """Port of legacy ``__lookup_account_for_merge``.
 
     Returns (account, error_message). Exactly one of the two is None.
@@ -371,7 +385,7 @@ def _lookup_account_for_merge(db, email):
     return account, None
 
 
-def _merge_summary(account):
+def _merge_summary(account: dict[str, Any]) -> dict[str, Any]:
     """The account fields the merge preview shows."""
     return {
         "uuid": account["uuid"],
@@ -389,7 +403,7 @@ def _merge_summary(account):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_users_merge_preview(request: Request, db=Depends(get_db)):
+def admin_users_merge_preview(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/users/merge/preview."""
     try:
         parameters = get_json(request)
@@ -400,11 +414,11 @@ def admin_users_merge_preview(request: Request, db=Depends(get_db)):
     to_email = value_or_none(parameters, "to_email")
 
     from_account, error = _lookup_account_for_merge(db, from_email)
-    if error is not None:
+    if from_account is None:
         return error_400(request, db, f"Source account: {error}", 400)
 
     to_account, error = _lookup_account_for_merge(db, to_email)
-    if error is not None:
+    if to_account is None:
         return error_400(request, db, f"Target account: {error}", 400)
 
     if from_account["uuid"] == to_account["uuid"]:
@@ -431,7 +445,7 @@ def admin_users_merge_preview(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_users_merge_execute(request: Request, db=Depends(get_db)):
+def admin_users_merge_execute(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/users/merge/execute."""
     admin_account = db.account_by_session_token(cookie_token(request))
     admin_uuid = value_or_none(admin_account, "uuid")
@@ -491,7 +505,9 @@ def admin_users_merge_execute(request: Request, db=Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 
-def _valid_account_uuid(account_uuid: str, request: Request, db=Depends(get_db)) -> None:
+def _valid_account_uuid(
+    account_uuid: str, request: Request, db: SparqlInterface = Depends(get_db)
+) -> None:
     """Guard: 404 for an ACCOUNT_UUID that is not a UUID.
 
     Legacy checks it between the Accept check and the privilege check, so
@@ -510,9 +526,11 @@ def _valid_account_uuid(account_uuid: str, request: Request, db=Depends(get_db))
         Depends(require_privilege("may_impersonate")),
     ],
 )
-def admin_impersonate(account_uuid: str, request: Request, db=Depends(get_db)):
+def admin_impersonate(
+    account_uuid: str, request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
     """Implements /admin/impersonate/<id>."""
-    token = cookie_token(request)
+    token = cast(str, cookie_token(request))
     response = RedirectResponse("/my/dashboard", status_code=302)
     # /logout uses these two cookies to switch back to the administrator's
     # own session and to send them back to /admin/users.
@@ -521,9 +539,8 @@ def admin_impersonate(account_uuid: str, request: Request, db=Depends(get_db)):
 
     # A new session for the account to impersonate. For an account that does
     # not exist, new_token is None and set_cookie raises TypeError: a 500
-    # without cookies, as in legacy.
     new_token, _, _ = db.insert_session(account_uuid, name="Impersonation", override_mfa=True)
-    set_cookie(response, "djehuty_session", new_token)
+    set_cookie(response, "djehuty_session", new_token)  # type: ignore[arg-type]
     return response
 
 
@@ -537,7 +554,7 @@ def admin_impersonate(account_uuid: str, request: Request, db=Depends(get_db)):
     methods=ANY_METHOD,
     dependencies=[Depends(require_privilege("may_query"))],
 )
-def admin_sparql(request: Request, db=Depends(get_db)):
+def admin_sparql(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/sparql."""
     # No "accepts HTML" check, as in legacy.
     if request.method == "GET":
@@ -561,7 +578,7 @@ def admin_sparql(request: Request, db=Depends(get_db)):
     methods=ANY_METHOD,
     dependencies=[Depends(require_privilege("may_administer"))],
 )
-def admin_clear_cache(db=Depends(get_db)):
+def admin_clear_cache(db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/maintenance/clear-cache."""
     _log.info("Invalidating caches.")
     db.cache.invalidate_all()
@@ -573,7 +590,7 @@ def admin_clear_cache(db=Depends(get_db)):
     methods=ANY_METHOD,
     dependencies=[Depends(require_privilege("may_administer"))],
 )
-def admin_repair_doi_registrations(db=Depends(get_db)):
+def admin_repair_doi_registrations(db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/maintenance/repair-doi-registrations."""
     items = db.missing_dois()
     if not items:
@@ -613,7 +630,7 @@ def admin_repair_doi_registrations(db=Depends(get_db)):
     methods=ANY_METHOD,
     dependencies=[Depends(require_privilege("may_administer"))],
 )
-def admin_remove_website_sessions(db=Depends(get_db)):
+def admin_remove_website_sessions(db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/maintenance/remove-website-sessions."""
     expiry_date = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
     if not db.delete_sessions_older_than(expiry_date, "Website login"):
@@ -628,7 +645,7 @@ def admin_remove_website_sessions(db=Depends(get_db)):
     methods=ANY_METHOD,
     dependencies=[Depends(require_privilege("may_administer", "may_recalculate_statistics"))],
 )
-def admin_recalculate_statistics(db=Depends(get_db)):
+def admin_recalculate_statistics(db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/maintenance/recalculate-statistics."""
     if not db.update_view_and_download_counts():
         return error_500("Failed to recalculate statistics.")
@@ -642,7 +659,7 @@ def admin_recalculate_statistics(db=Depends(get_db)):
     methods=ANY_METHOD,
     dependencies=[Depends(require_privilege("may_administer"))],
 )
-def admin_clear_sessions(db=Depends(get_db)):
+def admin_clear_sessions(db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/maintenance/clear-sessions."""
     # Logs everyone out, the administrator too.
     _log.info("Invalidating sessions.")
@@ -665,7 +682,9 @@ def admin_clear_sessions(db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_update_published_dataset_search(request: Request, db=Depends(get_db)):
+def admin_update_published_dataset_search(
+    request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
     """Implements /admin/update-published-dataset/search.
 
     The search of the embargo, licence, retract and remove-files pages: the
@@ -735,7 +754,7 @@ def admin_update_published_dataset_search(request: Request, db=Depends(get_db)):
         Depends(require_accepts("application/json")),
     ],
 )
-def admin_embargo_update(request: Request, db=Depends(get_db)):
+def admin_embargo_update(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/update-published-dataset/embargos/update."""
     try:
         parameters = get_json(request)
@@ -759,13 +778,18 @@ def admin_embargo_update(request: Request, db=Depends(get_db)):
     return respond_204()
 
 
-def _doi_target_name(target):
+_DoiTarget = tuple[int | None, str | None]
+
+
+def _doi_target_name(target: _DoiTarget) -> str:
     """Port of legacy ``__doi_target_name``."""
     doi_version, doi_override = target
     return doi_override or f"version {doi_version}"
 
 
-def _send_license_doi_records(db, container_uuid, version, container_doi):
+def _send_license_doi_records(
+    db: SparqlInterface, container_uuid: str, version: int | None, container_doi: str | None
+) -> tuple[list[_DoiTarget], _DoiTarget | None]:
     """Port of legacy ``__send_license_doi_records``.
 
     Both DOI records of a published dataset state its licence: the container
@@ -779,11 +803,11 @@ def _send_license_doi_records(db, container_uuid, version, container_doi):
     Returns (sent, first_failed): the targets DataCite accepted, and the
     first one it refused, or None when it accepted all of them.
     """
-    targets = [(version, None)]
+    targets: list[_DoiTarget] = [(version, None)]
     if container_doi:
         targets.insert(0, (None, container_doi))
 
-    sent = []
+    sent: list[_DoiTarget] = []
     for target in targets:
         doi_version, doi_override = target
         if not datacite.update_item_doi(
@@ -801,15 +825,15 @@ def _send_license_doi_records(db, container_uuid, version, container_doi):
 
 
 def _undo_license_change(
-    db,
-    container_uuid,
-    dataset_uuid,
-    previous_license_url,
-    admin_account_uuid,
-    owner_account_uuid,
-    sent,
-    first_failed,
-):
+    db: SparqlInterface,
+    container_uuid: str,
+    dataset_uuid: str,
+    previous_license_url: str | None,
+    admin_account_uuid: str | None,
+    owner_account_uuid: str | None,
+    sent: list[_DoiTarget],
+    first_failed: _DoiTarget,
+) -> Response:
     """Port of legacy ``__undo_license_change``.
 
     Writes the previous licence back, then sends the records DataCite already
@@ -876,7 +900,7 @@ def _undo_license_change(
         Depends(require_accepts("application/json")),
     ],
 )
-def admin_license_update(request: Request, db=Depends(get_db)):
+def admin_license_update(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/update-published-dataset/license/update."""
     try:
         parameters = get_json(request)
@@ -966,7 +990,7 @@ def admin_license_update(request: Request, db=Depends(get_db)):
         Depends(require_accepts("application/json")),
     ],
 )
-def admin_retract_execute(request: Request, db=Depends(get_db)):
+def admin_retract_execute(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/update-published-dataset/retract/execute."""
     try:
         parameters = get_json(request)
@@ -980,7 +1004,12 @@ def admin_retract_execute(request: Request, db=Depends(get_db)):
     except validator.ValidationError as error:
         return error_400(request, db, error.message, error.code)
 
-    if None in (container_uuid, dataset_uuid, confirm_doi, expected_doi):
+    if (
+        container_uuid is None
+        or dataset_uuid is None
+        or confirm_doi is None
+        or expected_doi is None
+    ):
         return error_400(
             request,
             db,
@@ -1029,7 +1058,9 @@ def admin_retract_execute(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_remove_files_versions(request: Request, db=Depends(get_db)):
+def admin_remove_files_versions(
+    request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
     """Implements /admin/update-published-dataset/remove-files/versions.
 
     The published versions of a dataset, each with its DOI and number of
@@ -1084,7 +1115,7 @@ def admin_remove_files_versions(request: Request, db=Depends(get_db)):
         Depends(require_privilege("may_administer")),
     ],
 )
-def admin_remove_files_files(request: Request, db=Depends(get_db)):
+def admin_remove_files_files(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/update-published-dataset/remove-files/files.
 
     The files of one published version. For each file, also_in_versions
@@ -1111,7 +1142,7 @@ def admin_remove_files_files(request: Request, db=Depends(get_db)):
 
     # The files of the chosen version, and for every file the other versions it is in.
     target_files = []
-    shared = {}
+    shared: dict[str, list[int]] = {}
     for version in versions or []:
         version_dataset_uuid = version.get("uuid")
         files = db.dataset_files(
@@ -1146,7 +1177,7 @@ def admin_remove_files_files(request: Request, db=Depends(get_db)):
         Depends(require_accepts("application/json")),
     ],
 )
-def admin_remove_files_execute(request: Request, db=Depends(get_db)):
+def admin_remove_files_execute(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/update-published-dataset/remove-files/execute."""
     try:
         parameters = get_json(request)
@@ -1161,7 +1192,12 @@ def admin_remove_files_execute(request: Request, db=Depends(get_db)):
     except validator.ValidationError as error:
         return error_400(request, db, error.message, error.code)
 
-    if None in (container_uuid, dataset_uuid, confirm_doi, expected_doi):
+    if (
+        container_uuid is None
+        or dataset_uuid is None
+        or confirm_doi is None
+        or expected_doi is None
+    ):
         return error_400(
             request,
             db,
@@ -1262,7 +1298,7 @@ def _merged_slashes_url(request: Request, path: str) -> str | None:
     if merged == path or not any(
         route.path_regex.match(merged)
         for route in router.routes
-        if route.endpoint is not admin_unknown_path
+        if isinstance(route, APIRoute) and route.endpoint is not admin_unknown_path
     ):
         return None
     scheme = request.scope["scheme"]
@@ -1279,7 +1315,9 @@ def _merged_slashes_url(request: Request, path: str) -> str | None:
 # Keep this route last: it matches every path under /admin/, so the routes
 # above it must be tried first.
 @router.api_route("/admin/{path:path}", methods=ANY_METHOD)
-def admin_unknown_path(request: Request, path: str, db=Depends(get_db)):
+def admin_unknown_path(
+    request: Request, path: str, db: SparqlInterface = Depends(get_db)
+) -> Response:
     """Port of legacy's answer for a path under /admin/ that no route has.
 
     A path with doubled slashes that has a route once they are merged is

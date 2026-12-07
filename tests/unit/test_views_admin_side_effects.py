@@ -15,11 +15,14 @@ does the work, not legacy's djehuty.web.wsgi.
 """
 
 import logging
-from datetime import datetime
+from collections.abc import Callable, Sequence
+from datetime import datetime, tzinfo
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx import Response
 
 from djehuty.application import create_app
 from djehuty.services import datacite
@@ -29,6 +32,10 @@ from djehuty.web.config import config
 
 # ui.py adds this level at start-up. Without it, audit lines are WARNING lines.
 convenience.add_logging_level("AUDIT", logging.INFO + 6)
+
+# A database record, and a call the fake database records.
+_Record = dict[str, Any]
+_Call = tuple[Any, ...]
 
 ADMIN = "admin-token"
 ADMIN_UUID = "admin-uuid"
@@ -109,13 +116,13 @@ ONLY_VERSION_1 = [{"uuid": VERSION_1, "version": 1}]
 
 
 class _Cache:
-    def __init__(self, calls):
+    def __init__(self, calls: list[_Call]) -> None:
         self.calls = calls
 
-    def invalidate_all(self):
+    def invalidate_all(self) -> None:
         self.calls.append(("cache.invalidate_all",))
 
-    def invalidate_by_prefix(self, prefix):
+    def invalidate_by_prefix(self, prefix: str) -> None:
         self.calls.append(("cache.invalidate_by_prefix", prefix))
 
 
@@ -125,23 +132,23 @@ class _FakeDB:
 
     def __init__(
         self,
-        dataset_rows=(),
-        update_ok=True,
-        quota_record=QUOTA_RECORD,
-        containers=(),
-        merge_ok=True,
-        items=(),
-        doi_saved_ok=True,
-        sessions_ok=True,
-        statistics_ok=True,
-        versions=(),
-        files=None,
-        embargo_ok=True,
-        removal_fails_on=None,
-        license_write_ok=True,
-        license_undo_ok=True,
-        retract_ok=True,
-    ):
+        dataset_rows: Sequence[_Record] = (),
+        update_ok: bool = True,
+        quota_record: _Record | None = QUOTA_RECORD,
+        containers: Sequence[_Record] = (),
+        merge_ok: bool = True,
+        items: Sequence[_Record] = (),
+        doi_saved_ok: bool = True,
+        sessions_ok: bool = True,
+        statistics_ok: bool = True,
+        versions: Sequence[_Record] = (),
+        files: dict[str, list[_Record]] | None = None,
+        embargo_ok: bool = True,
+        removal_fails_on: str | None = None,
+        license_write_ok: bool = True,
+        license_undo_ok: bool = True,
+        retract_ok: bool = True,
+    ) -> None:
         self.dataset_rows = dataset_rows
         self.update_ok = update_ok
         self.quota_record = quota_record
@@ -162,59 +169,64 @@ class _FakeDB:
         self.license_write_ok = license_write_ok
         self.license_undo_ok = license_undo_ok
         self.retract_ok = retract_ok
-        self.calls = []
+        self.calls: list[_Call] = []
         self.cache = _Cache(self.calls)
         # The arguments of each datasets() call: the search sends its query there.
-        self.dataset_queries = []
+        self.dataset_queries: list[dict[str, Any]] = []
         # The arguments of each dataset_versions() call.
-        self.version_queries = []
+        self.version_queries: list[dict[str, Any]] = []
 
-    def account_by_session_token(self, token):
+    def account_by_session_token(self, token: str | None) -> _Record | None:
         # The merge log line names the administrator.
         return {"uuid": ADMIN_UUID} if token == ADMIN else None
 
-    def may_administer(self, token, account=None):
+    def may_administer(self, token: str | None, account: _Record | None = None) -> bool:
         return token == ADMIN
 
-    def may_review_quotas(self, token, account=None):
+    def may_review_quotas(self, token: str | None, account: _Record | None = None) -> bool:
         return token == ADMIN
 
-    def may_recalculate_statistics(self, token, account=None):
+    def may_recalculate_statistics(self, token: str | None, account: _Record | None = None) -> bool:
         return token == ADMIN
 
-    def may_impersonate(self, token, account=None):
+    def may_impersonate(self, token: str | None, account: _Record | None = None) -> bool:
         return token == ADMIN
 
-    def may_receive_email_notifications(self, email_address):
+    def may_receive_email_notifications(self, email_address: str) -> bool:
         return True
 
-    def datasets(self, **kwargs):
+    def datasets(self, **kwargs: Any) -> list[_Record]:
         self.dataset_queries.append(kwargs)
         rows = [dict(row) for row in self.dataset_rows]
         if "dataset_uuid" in kwargs:
             rows = [row for row in rows if row["uuid"] == kwargs["dataset_uuid"]]
         return rows
 
-    def dataset_versions(self, **kwargs):
+    def dataset_versions(self, **kwargs: Any) -> list[_Record]:
         self.version_queries.append(kwargs)
         return [dict(version) for version in self.versions]
 
-    def dataset_files(self, **kwargs):
+    def dataset_files(self, **kwargs: Any) -> list[_Record]:
         if not kwargs.get("private_view"):
             return []  # the versions are under embargo
         dataset_uuid = kwargs["dataset_uri"].split(":", 1)[1]
         return [dict(file) for file in self.files.get(dataset_uuid, [])]
 
-    def admin_update_embargo(self, dataset_uuid, new_embargo_until_date):
+    def admin_update_embargo(self, dataset_uuid: str, new_embargo_until_date: str) -> bool:
         self.calls.append(("admin_update_embargo", dataset_uuid, new_embargo_until_date))
         return self.embargo_ok
 
-    def licenses(self):
+    def licenses(self) -> list[_Record]:
         return [{"url": CC_BY}, {"url": CC0}]
 
     def admin_update_license(
-        self, container_uuid, dataset_uuid, new_license_url, admin_uuid, owner_account_uuid=None
-    ):
+        self,
+        container_uuid: str,
+        dataset_uuid: str,
+        new_license_url: str | None,
+        admin_uuid: str | None,
+        owner_account_uuid: str | None = None,
+    ) -> bool:
         is_undo = any(call[0] == "admin_update_license" for call in self.calls)
         self.calls.append(
             (
@@ -229,8 +241,13 @@ class _FakeDB:
         return self.license_undo_ok if is_undo else self.license_write_ok
 
     def admin_remove_files_from_version(
-        self, container_uuid, dataset_uuid, file_uuids, admin_account_uuid, owner_account_uuid=None
-    ):
+        self,
+        container_uuid: str,
+        dataset_uuid: str,
+        file_uuids: list[str],
+        admin_account_uuid: str | None,
+        owner_account_uuid: str | None = None,
+    ) -> tuple[int, str | None]:
         self.calls.append(
             (
                 "admin_remove_files_from_version",
@@ -246,8 +263,12 @@ class _FakeDB:
         return len(file_uuids), None
 
     def admin_retract_dataset(
-        self, container_uuid, dataset_uuid, admin_account_uuid, owner_account_uuid=None
-    ):
+        self,
+        container_uuid: str,
+        dataset_uuid: str,
+        admin_account_uuid: str | None,
+        owner_account_uuid: str | None = None,
+    ) -> bool:
         self.calls.append(
             (
                 "admin_retract_dataset",
@@ -259,49 +280,54 @@ class _FakeDB:
         )
         return self.retract_ok
 
-    def update_quota_request(self, quota_request_uuid, status=None):
+    def update_quota_request(self, quota_request_uuid: str, status: str | None = None) -> bool:
         self.calls.append(("update_quota_request", quota_request_uuid, status))
         return self.update_ok
 
-    def quota_requests(self, **kwargs):
+    def quota_requests(self, **kwargs: Any) -> list[_Record]:
         return [] if self.quota_record is None else [dict(self.quota_record)]
 
-    def account_by_uuid(self, account_uuid):
+    def account_by_uuid(self, account_uuid: str) -> _Record | None:
         return {"uuid": account_uuid} if account_uuid in (FROM_UUID, TO_UUID) else None
 
-    def containers_for_account_merge(self, account_uuid):
+    def containers_for_account_merge(self, account_uuid: str) -> list[_Record]:
         return [dict(container) for container in self.containers]
 
-    def merge_account_ownership(self, from_uuid, to_uuid):
+    def merge_account_ownership(self, from_uuid: str, to_uuid: str) -> bool:
         self.calls.append(("merge_account_ownership", from_uuid, to_uuid))
         return self.merge_ok
 
-    def missing_dois(self):
+    def missing_dois(self) -> list[_Record]:
         return [dict(item) for item in self.items]
 
-    def update_doi_after_publishing(self, item_uuid, item_type, doi):
+    def update_doi_after_publishing(self, item_uuid: str, item_type: str, doi: str) -> bool:
         self.calls.append(("update_doi_after_publishing", item_uuid, item_type, doi))
         return self.doi_saved_ok
 
-    def delete_sessions_older_than(self, date, name):
+    def delete_sessions_older_than(self, date: str, name: str) -> bool:
         self.calls.append(("delete_sessions_older_than", date, name))
         return self.sessions_ok
 
-    def update_view_and_download_counts(self):
+    def update_view_and_download_counts(self) -> bool:
         self.calls.append(("update_view_and_download_counts",))
         return self.statistics_ok
 
-    def delete_all_sessions(self):
+    def delete_all_sessions(self) -> None:
         self.calls.append(("delete_all_sessions",))
 
     def insert_session(
-        self, account_uuid, name=None, token=None, editable=False, override_mfa=False
-    ):
+        self,
+        account_uuid: str,
+        name: str | None = None,
+        token: str | None = None,
+        editable: bool = False,
+        override_mfa: bool = False,
+    ) -> tuple[str, None, str]:
         options = {"name": name, "token": token, "editable": editable, "override_mfa": override_mfa}
         self.calls.append(("insert_session", account_uuid, options))
         return "impersonation-token", None, "session-uuid"
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Callable[..., list[Any]]:
         # Everything else the page context asks for.
         return lambda *args, **kwargs: []
 
@@ -309,39 +335,46 @@ class _FakeDB:
 class _Outbox:
     """Records the e-mails instead of sending them."""
 
-    def __init__(self):
-        self.sent = []
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str]] = []
         # The text and HTML of each e-mail, in the same order as sent.
-        self.bodies = []
+        self.bodies: list[tuple[str, str]] = []
 
-    def is_properly_configured(self):
+    def is_properly_configured(self) -> bool:
         return True
 
-    def send_email(self, recipient, subject, plaintext, html):
+    def send_email(self, recipient: str, subject: str, plaintext: str, html: str) -> bool:
         self.sent.append((recipient, subject))
         self.bodies.append((plaintext, html))
         return True
 
 
 @pytest.fixture(autouse=True)
-def capture_info_lines(caplog):
+def capture_info_lines(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
 
 
 @pytest.fixture
-def outbox(monkeypatch):
+def outbox(monkeypatch: pytest.MonkeyPatch) -> _Outbox:
     outbox = _Outbox()
     monkeypatch.setattr(config, "email_interface", outbox)
     return outbox
 
 
 @pytest.fixture
-def datacite_updates(monkeypatch):
+def datacite_updates(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """Replaces the DataCite update. Records each call, and fails for the
     containers in ``failing``."""
     updates = SimpleNamespace(calls=[], failing=set())
 
-    def _update(db, item_id, version=None, item_type="dataset", from_draft=True, doi=None):
+    def _update(
+        db: object,
+        item_id: str,
+        version: int | None = None,
+        item_type: str = "dataset",
+        from_draft: bool = True,
+        doi: str | None = None,
+    ) -> bool:
         updates.calls.append((item_id, item_type, version, from_draft, doi))
         return item_id not in updates.failing
 
@@ -351,14 +384,21 @@ def datacite_updates(monkeypatch):
 
 
 @pytest.fixture
-def license_datacite(monkeypatch):
+def license_datacite(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """Replaces the DataCite update for the licence tests, in production.
     Each call is added to the fake database's calls, so a test sees the order
     of the licence writes and the DataCite updates. DataCite refuses the
     calls whose number is in ``refused`` (1 is the first call)."""
     updates = SimpleNamespace(refused=set())
 
-    def _update(db, item_id, version=None, item_type="dataset", from_draft=True, doi=None):
+    def _update(
+        db: _FakeDB,
+        item_id: str,
+        version: int | None = None,
+        item_type: str = "dataset",
+        from_draft: bool = True,
+        doi: str | None = None,
+    ) -> bool:
         db.calls.append(("update_item_doi", item_id, item_type, version, from_draft, doi))
         number = sum(1 for call in db.calls if call[0] == "update_item_doi")
         return number not in updates.refused
@@ -369,22 +409,22 @@ def license_datacite(monkeypatch):
     return updates
 
 
-def _license_write(url, owner: str | None = OWNER_UUID):
+def _license_write(url: str | None, owner: str | None = OWNER_UUID) -> _Call:
     """The admin_update_license call that writes URL."""
     return ("admin_update_license", CONTAINER_UUID, VERSION_3, url, ADMIN_UUID, owner)
 
 
-def _get(db, path):
+def _get(db: _FakeDB, path: str) -> Response:
     client = TestClient(create_app(db), follow_redirects=False)
     return client.get(path, headers={"Cookie": f"djehuty_session={ADMIN}"})
 
 
-def _post_json(db, path, body):
+def _post_json(db: _FakeDB, path: str, body: dict[str, Any]) -> Response:
     client = TestClient(create_app(db), follow_redirects=False)
     return client.post(path, json=body, headers={"Cookie": f"djehuty_session={ADMIN}"})
 
 
-def _put_json(db, path, body):
+def _put_json(db: _FakeDB, path: str, body: dict[str, Any]) -> Response:
     client = TestClient(create_app(db), follow_redirects=False)
     return client.put(path, json=body, headers={"Cookie": f"djehuty_session={ADMIN}"})
 
@@ -408,7 +448,7 @@ def _log_lines(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------------------
 
 
-def test_an_unknown_report_format_is_logged(caplog):
+def test_an_unknown_report_format_is_logged(caplog: pytest.LogCaptureFixture) -> None:
     db = _FakeDB(dataset_rows=[{"uuid": "d1"}])
     response = _get(db, "/admin/reports/restricted_datasets?export=1&format=xml")
     assert response.status_code == 400
@@ -427,7 +467,13 @@ def test_an_unknown_report_format_is_logged(caplog):
         ("deny", "denied", []),
     ],
 )
-def test_a_quota_request_is_resolved(outbox, caplog, action, status, emails):
+def test_a_quota_request_is_resolved(
+    outbox: _Outbox,
+    caplog: pytest.LogCaptureFixture,
+    action: str,
+    status: str,
+    emails: list[tuple[str, str]],
+) -> None:
     """Approving e-mails the requester; denying does not."""
     db = _FakeDB()
     response = _get(db, f"/admin/{action}-quota-request/{QUOTA_UUID}")
@@ -437,7 +483,7 @@ def test_a_quota_request_is_resolved(outbox, caplog, action, status, emails):
     assert _log_lines(caplog) == []
 
 
-def test_the_approval_email(outbox, monkeypatch):
+def test_the_approval_email(outbox: _Outbox, monkeypatch: pytest.MonkeyPatch) -> None:
     """The quota_approved template, with the requester's first name, the
     requested size in gigabytes, and where to ask questions."""
     monkeypatch.setattr(config, "base_url", "https://data.example.org")
@@ -475,7 +521,9 @@ def test_an_email_that_cannot_be_prepared_is_only_logged(
 
 
 @pytest.mark.parametrize("action", ["approve", "deny"])
-def test_a_failed_quota_update_gives_500(outbox, caplog, action):
+def test_a_failed_quota_update_gives_500(
+    outbox: _Outbox, caplog: pytest.LogCaptureFixture, action: str
+) -> None:
     """No e-mail is sent."""
     db = _FakeDB(update_ok=False)
     response = _get(db, f"/admin/{action}-quota-request/{QUOTA_UUID}")
@@ -497,7 +545,9 @@ def test_a_failed_quota_update_gives_500(outbox, caplog, action):
     ],
     ids=["moved", "nothing-moved"],
 )
-def test_a_merge_clears_the_cache_and_is_logged(caplog, containers, count, named):
+def test_a_merge_clears_the_cache_and_is_logged(
+    caplog: pytest.LogCaptureFixture, containers: list[_Record], count: int, named: str
+) -> None:
     """The log line names the administrator and the moved containers. A
     container without a UUID is counted, but not named."""
     db = _FakeDB(containers=containers)
@@ -518,7 +568,7 @@ def test_a_merge_clears_the_cache_and_is_logged(caplog, containers, count, named
     ]
 
 
-def test_a_failed_merge_gives_500(caplog):
+def test_a_failed_merge_gives_500(caplog: pytest.LogCaptureFixture) -> None:
     """The cache is not cleared."""
     db = _FakeDB(containers=[{"container_uuid": "c1"}], merge_ok=False)
     response = _post_json(db, MERGE, MERGE_BODY)
@@ -535,7 +585,9 @@ def test_a_failed_merge_gives_500(caplog):
 # ---------------------------------------------------------------------------
 
 
-def test_impersonation_starts_a_session_without_a_second_login_step(caplog):
+def test_impersonation_starts_a_session_without_a_second_login_step(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """The new session skips the second login step of accounts that have one
     (override_mfa). The e2e server turns the second login step off
     (disable-2fa), so the e2e tests cannot see this; they check the rest of
@@ -552,14 +604,16 @@ def test_impersonation_starts_a_session_without_a_second_login_step(caplog):
 # ---------------------------------------------------------------------------
 
 
-def test_clear_cache(caplog):
+def test_clear_cache(caplog: pytest.LogCaptureFixture) -> None:
     db = _FakeDB()
     assert _get(db, "/admin/maintenance/clear-cache").status_code == 204
     assert db.calls == [("cache.invalidate_all",)]
     assert _log_lines(caplog) == [("INFO", "Invalidating caches.")]
 
 
-def test_nothing_to_repair(datacite_updates, caplog):
+def test_nothing_to_repair(
+    datacite_updates: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
     db = _FakeDB()
     assert _get(db, REPAIR).status_code == 204
     assert datacite_updates.calls == []
@@ -567,7 +621,9 @@ def test_nothing_to_repair(datacite_updates, caplog):
     assert _log_lines(caplog) == []
 
 
-def test_every_item_is_repaired(datacite_updates, caplog):
+def test_every_item_is_repaired(
+    datacite_updates: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
     """Each item: the published metadata to DataCite, the DOI saved, its
     cache cleared. Then the datasets and collections caches."""
     db = _FakeDB(items=ITEMS)
@@ -587,7 +643,9 @@ def test_every_item_is_repaired(datacite_updates, caplog):
     assert _log_lines(caplog) == [("INFO", "Repairing 2 missing DOI registrations.")]
 
 
-def test_an_item_datacite_refuses_is_skipped(datacite_updates, caplog):
+def test_an_item_datacite_refuses_is_skipped(
+    datacite_updates: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
     """The other items are still repaired, but the answer is 500 and the
     datasets and collections caches are kept."""
     datacite_updates.failing.add("c1")
@@ -604,7 +662,9 @@ def test_an_item_datacite_refuses_is_skipped(datacite_updates, caplog):
     ]
 
 
-def test_a_doi_that_cannot_be_saved_does_not_stop_the_repair(datacite_updates, caplog):
+def test_a_doi_that_cannot_be_saved_does_not_stop_the_repair(
+    datacite_updates: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
     """The failure is only logged: each item's cache and the datasets and
     collections caches are still cleared, and the answer is still 204."""
     db = _FakeDB(items=ITEMS, doi_saved_ok=False)
@@ -624,10 +684,12 @@ def test_a_doi_that_cannot_be_saved_does_not_stop_the_repair(datacite_updates, c
     ]
 
 
-def test_website_sessions_older_than_two_days_are_removed(monkeypatch, caplog):
+def test_website_sessions_older_than_two_days_are_removed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     class _FixedDateTime(datetime):
         @classmethod
-        def now(cls, tz=None):
+        def now(cls, tz: tzinfo | None = None) -> "_FixedDateTime":
             return cls(2026, 3, 4, 0, 30)
 
     monkeypatch.setattr(admin, "datetime", _FixedDateTime)
@@ -637,7 +699,7 @@ def test_website_sessions_older_than_two_days_are_removed(monkeypatch, caplog):
     assert _log_lines(caplog) == [("INFO", "Removed website login sessions before 2026-03-02.")]
 
 
-def test_a_failed_session_removal_gives_500(caplog):
+def test_a_failed_session_removal_gives_500(caplog: pytest.LogCaptureFixture) -> None:
     db = _FakeDB(sessions_ok=False)
     assert _get(db, "/admin/maintenance/remove-website-sessions").status_code == 500
     assert _log_lines(caplog) == [("AUDIT", "Failed to remove website login sessions.")]
@@ -650,7 +712,9 @@ def test_a_failed_session_removal_gives_500(caplog):
         (False, 500, ("AUDIT", "Failed to recalculate statistics.")),
     ],
 )
-def test_recalculate_statistics(caplog, statistics_ok, status, log_line):
+def test_recalculate_statistics(
+    caplog: pytest.LogCaptureFixture, statistics_ok: bool, status: int, log_line: tuple[str, str]
+) -> None:
     """The fake admin has both privileges, so the recount runs."""
     db = _FakeDB(statistics_ok=statistics_ok)
     assert _get(db, "/admin/maintenance/recalculate-statistics").status_code == status
@@ -658,7 +722,7 @@ def test_recalculate_statistics(caplog, statistics_ok, status, log_line):
     assert _log_lines(caplog) == [log_line]
 
 
-def test_clear_sessions(caplog):
+def test_clear_sessions(caplog: pytest.LogCaptureFixture) -> None:
     """Logs everyone out, the administrator too."""
     db = _FakeDB()
     assert _get(db, "/admin/maintenance/clear-sessions").status_code == 302
@@ -693,7 +757,9 @@ def test_clear_sessions(caplog):
     ],
     ids=["phrase", "html", "no-search"],
 )
-def test_the_search_query(body, search_query, raw_text):
+def test_the_search_query(
+    body: dict[str, str], search_query: dict[str, Any] | None, raw_text: str | None
+) -> None:
     """Each word is a search term, and so is a quoted phrase. Only titles are
     searched, in the latest published versions, at most 50 results. The raw
     text has no HTML."""
@@ -710,7 +776,7 @@ def test_the_search_query(body, search_query, raw_text):
     ]
 
 
-def test_the_remove_files_lookups_with_several_versions():
+def test_the_remove_files_lookups_with_several_versions() -> None:
     """Only the newest version is the latest. A file that is also in other
     versions lists them in order: removing it here leaves it there."""
     db = _FakeDB(dataset_rows=VERSION_RECORDS, versions=VERSIONS, files=VERSION_FILES)
@@ -736,7 +802,7 @@ def test_the_remove_files_lookups_with_several_versions():
 
 
 @pytest.mark.parametrize("embargo_ok", [True, False])
-def test_the_embargo_update_always_gives_204(embargo_ok):
+def test_the_embargo_update_always_gives_204(embargo_ok: bool) -> None:
     """The result of the database call is not checked, as in legacy."""
     db = _FakeDB(embargo_ok=embargo_ok)
     response = _put_json(
@@ -749,7 +815,7 @@ def test_the_embargo_update_always_gives_204(embargo_ok):
 
 
 @pytest.mark.usefixtures("license_datacite")
-def test_a_licence_change_looks_up_the_latest_version_in_its_container():
+def test_a_licence_change_looks_up_the_latest_version_in_its_container() -> None:
     """The database only changes the latest published version, so the lookup
     asks for that version. It is not read from the cache."""
     db = _FakeDB(dataset_rows=[LATEST_RECORD])
@@ -776,7 +842,9 @@ def test_a_licence_change_looks_up_the_latest_version_in_its_container():
     ids=["container-doi", "no-container-doi"],
 )
 @pytest.mark.parametrize("owner", [OWNER_UUID, None], ids=["owner", "no-owner"])
-def test_a_licence_change_updates_the_doi_records(caplog, record, sent, owner):
+def test_a_licence_change_updates_the_doi_records(
+    caplog: pytest.LogCaptureFixture, record: _Record, sent: list[_Call], owner: str | None
+) -> None:
     """In production, the licence is written, then both DOI records are
     updated from the published version: the container DOI first, because the
     approval e-mail cites it. A dataset without a container DOI only has the
@@ -798,8 +866,8 @@ def test_a_licence_change_updates_the_doi_records(caplog, record, sent, owner):
     ids=["development", "preproduction"],
 )
 def test_a_licence_change_outside_production_only_changes_the_database(
-    monkeypatch, in_production, in_preproduction
-):
+    monkeypatch: pytest.MonkeyPatch, in_production: bool, in_preproduction: bool
+) -> None:
     monkeypatch.setattr(config, "in_production", in_production)
     monkeypatch.setattr(config, "in_preproduction", in_preproduction)
     db = _FakeDB(dataset_rows=[LATEST_RECORD])
@@ -808,7 +876,7 @@ def test_a_licence_change_outside_production_only_changes_the_database(
 
 
 @pytest.mark.usefixtures("license_datacite")
-def test_a_licence_change_of_an_unknown_version_changes_nothing():
+def test_a_licence_change_of_an_unknown_version_changes_nothing() -> None:
     """The version is looked up before anything is written."""
     db = _FakeDB(dataset_rows=[])
     assert _put_json(db, f"{UPDATE}/license/update", LICENSE_CHANGE).status_code == 404
@@ -816,7 +884,7 @@ def test_a_licence_change_of_an_unknown_version_changes_nothing():
 
 
 @pytest.mark.usefixtures("license_datacite")
-def test_a_failed_licence_write_sends_nothing_to_datacite(caplog):
+def test_a_failed_licence_write_sends_nothing_to_datacite(caplog: pytest.LogCaptureFixture) -> None:
     db = _FakeDB(dataset_rows=[LATEST_RECORD], license_write_ok=False)
     assert _put_json(db, f"{UPDATE}/license/update", LICENSE_CHANGE).status_code == 500
     assert db.calls == [_license_write(CC0)]
@@ -864,8 +932,13 @@ def test_a_failed_licence_write_sends_nothing_to_datacite(caplog):
     ids=["container-refused", "version-refused", "no-previous-licence"],
 )
 def test_a_refused_doi_record_undoes_the_licence_change(
-    license_datacite, caplog, record, refused, calls, failed_name
-):
+    license_datacite: SimpleNamespace,
+    caplog: pytest.LogCaptureFixture,
+    record: _Record,
+    refused: set[int],
+    calls: list[_Call],
+    failed_name: str,
+) -> None:
     """The previous licence is written back before the accepted records are
     sent again, so they are built from it. The answer is 502 and the audit
     line names the record DataCite refused."""
@@ -929,8 +1002,14 @@ def test_a_refused_doi_record_undoes_the_licence_change(
     ids=["resend-refused", "undo-not-written"],
 )
 def test_a_failed_undo_gives_500(
-    license_datacite, caplog, refused, undo_ok, calls, failed_name, audit_line
-):
+    license_datacite: SimpleNamespace,
+    caplog: pytest.LogCaptureFixture,
+    refused: set[int],
+    undo_ok: bool,
+    calls: list[_Call],
+    failed_name: str,
+    audit_line: str,
+) -> None:
     """The database and DataCite now state different licences. The answer is
     500, not 502, because 502 tells the administrator nothing was changed."""
     license_datacite.refused = refused
@@ -948,7 +1027,7 @@ def test_a_failed_undo_gives_500(
 
 
 @pytest.mark.parametrize("owner", [None, OWNER_UUID])
-def test_a_dataset_is_retracted(caplog, owner):
+def test_a_dataset_is_retracted(caplog: pytest.LogCaptureFixture, owner: str | None) -> None:
     """The route counts the container's published versions, then tells the
     database which administrator retracted the dataset and whose dataset it
     is (to clear that account's cache). The route logs nothing: the database
@@ -961,7 +1040,7 @@ def test_a_dataset_is_retracted(caplog, owner):
     assert _log_lines(caplog) == []
 
 
-def test_a_container_without_versions_is_still_sent_to_the_database():
+def test_a_container_without_versions_is_still_sent_to_the_database() -> None:
     """Only more than one published version stops a retraction. The database
     also gives an empty list when it cannot read the versions, so a failed
     lookup does not stop a retraction either."""
@@ -970,7 +1049,7 @@ def test_a_container_without_versions_is_still_sent_to_the_database():
     assert db.calls == [("admin_retract_dataset", CONTAINER_UUID, VERSION_1, ADMIN_UUID, None)]
 
 
-def test_a_failed_retraction_gives_500(caplog):
+def test_a_failed_retraction_gives_500(caplog: pytest.LogCaptureFixture) -> None:
     db = _FakeDB(versions=ONLY_VERSION_1, retract_ok=False)
     assert _put_json(db, RETRACT, RETRACTION).status_code == 500
     assert db.calls == [("admin_retract_dataset", CONTAINER_UUID, VERSION_1, ADMIN_UUID, None)]
@@ -978,7 +1057,7 @@ def test_a_failed_retraction_gives_500(caplog):
 
 
 @pytest.mark.parametrize("owner", [None, OWNER_UUID])
-def test_files_are_removed(caplog, owner):
+def test_files_are_removed(caplog: pytest.LogCaptureFixture, owner: str | None) -> None:
     """The database is told which administrator removed the files and whose
     dataset it is (to clear that account's cache). The route logs nothing:
     the database logs the removal itself."""
@@ -999,7 +1078,7 @@ def test_files_are_removed(caplog, owner):
     assert _log_lines(caplog) == []
 
 
-def test_a_removal_looks_up_the_version_in_its_container():
+def test_a_removal_looks_up_the_version_in_its_container() -> None:
     """The version must belong to the container in the request. It is not
     read from the cache, so the DOI check sees the current DOI."""
     db = _FakeDB(dataset_rows=VERSION_RECORDS, files=VERSION_FILES)
@@ -1020,7 +1099,9 @@ def test_a_removal_looks_up_the_version_in_its_container():
     [(FILE_A, 0, "a.csv"), (FILE_C, 1, FILE_C["uuid"])],
     ids=["named-file", "file-without-a-name"],
 )
-def test_a_partial_removal_gives_500_and_an_audit_line(caplog, fails_on, removed, named):
+def test_a_partial_removal_gives_500_and_an_audit_line(
+    caplog: pytest.LogCaptureFixture, fails_on: dict[str, str], removed: int, named: str
+) -> None:
     """The removal stops at the file the database refuses. The answer and the
     audit line say how many files were removed, and name the file it stopped
     at, or give its UUID when the file has no name."""
