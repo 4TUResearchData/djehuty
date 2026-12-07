@@ -99,8 +99,10 @@ def _parts(name: str | None) -> list[str]:
 
     Empty and '.' parts are left out, so names stored before names were
     checked, such as '/raw//image1.tif', still give 'raw' and 'image1.tif'.
+    Such names are put in Unicode NFC form too, as new names are.
     """
-    return [part for part in (name or "").split("/") if part not in ("", ".")]
+    name = unicodedata.normalize("NFC", name or "")
+    return [part for part in name.split("/") if part not in ("", ".")]
 
 
 def base_name(name: str | None) -> str | None:

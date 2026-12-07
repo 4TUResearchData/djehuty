@@ -127,6 +127,8 @@ def test_normalize_refuses(name):
         # Older names are read as the dataset page reads them
         ("raw", ["/raw//image1.tif"], "/raw//image1.tif"),
         ("raw/image1.tif", ["/raw/"], "/raw/"),
+        # 'cafe' with a separate accent: the NFD form of 'café'
+        ("café/x.csv", ["café"], "café"),
         # No clash: equal names, a shared prefix that is not a folder, no names
         ("raw/image1.tif", ["raw/image1.tif"], None),
         ("raw/image1.tif", ["ra", "raw2", "raw/image1"], None),
@@ -382,6 +384,7 @@ def test_register_refuses_a_file_that_is_also_a_folder(stack):
         # Odd names: empty and '.' parts are skipped, and a name without a
         # usable last part comes back unchanged
         ("/raw//./image1.tif", "image1.tif"),
+        ("raw/café.txt", "café.txt"),
         ("raw/", "raw"),
         ("raw/..", "raw/.."),
         ("/", "/"),
@@ -453,6 +456,12 @@ def test_folder_tree_copes_with_names_stored_before_names_were_checked():
     assert (raw["name"], raw["count"]) == ("raw", 1)
     assert [record["base_name"] for record in raw["files"]] == ["image1.tif"]
     assert [record["base_name"] for record in top["files"]] == ["", "", ""]
+
+
+def test_folder_tree_puts_both_forms_of_a_name_in_one_folder():
+    # 'café' in its NFD form, as older names may be stored, and in NFC form
+    top = file_names.folder_tree([{"name": "café/a.txt"}, {"name": "café/b.txt"}])
+    assert [(folder["name"], folder["count"]) for folder in top["folders"]] == [("café", 2)]
 
 
 def test_folder_tree_shows_the_deepest_folders_as_one(monkeypatch):
