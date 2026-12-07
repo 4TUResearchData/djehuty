@@ -483,6 +483,9 @@ def test_the_file_list_shows_files_in_their_folders():
     assert 'href="/file/c/1">README.md</a>' in html
     assert "1,200 bytes" in html
     assert html.index("<summary>docs") < html.index("<summary>raw") < html.index("<summary>deeper")
+    assert html.index(">README.md</a>") < html.index("<summary>docs")
+    deeper = html.index("<summary>deeper")
+    assert html.index(">image2.tif</a>") < deeper < html.index(">notes.txt</a>")
 
 
 def test_the_file_list_opens_the_top_levels_only(monkeypatch):
