@@ -124,6 +124,9 @@ def test_normalize_refuses(name):
         ("raw/microscopy/image1.tif", ["raw/microscopy"], "raw/microscopy"),
         ("raw", ["raw/image1.tif"], "raw/image1.tif"),
         ("raw", ["notes.txt", "raw/a/b.tif"], "raw/a/b.tif"),
+        # Older names are read as the dataset page reads them
+        ("raw", ["/raw//image1.tif"], "/raw//image1.tif"),
+        ("raw/image1.tif", ["/raw/"], "/raw/"),
         # No clash: equal names, a shared prefix that is not a folder, no names
         ("raw/image1.tif", ["raw/image1.tif"], None),
         ("raw/image1.tif", ["ra", "raw2", "raw/image1"], None),
@@ -452,6 +455,16 @@ def test_folder_tree_copes_with_names_stored_before_names_were_checked():
     assert [record["base_name"] for record in top["files"]] == ["", "", ""]
 
 
+def test_folder_tree_shows_the_deepest_folders_as_one(monkeypatch):
+    monkeypatch.setattr(file_names, "NESTED_LEVELS", 2)
+    top = file_names.folder_tree([{"name": "a/b/c/d/x.txt"}, {"name": "a/b/y.txt"}])
+    (a,) = top["folders"]
+    assert [folder["name"] for folder in a["folders"]] == ["b", "b/c/d"]
+    (b, deepest) = a["folders"]
+    assert [record["base_name"] for record in b["files"]] == ["y.txt"]
+    assert [record["base_name"] for record in deepest["files"]] == ["x.txt"]
+
+
 # ---------------------------------------------------------------------------
 # The dataset page: the file list in its folders
 # ---------------------------------------------------------------------------
@@ -495,6 +508,12 @@ def test_the_file_list_opens_the_top_levels_only(monkeypatch):
     assert html.count("<details open>") == 3
     assert html.count("<details>") == 1
     assert html.index("<summary>c ") < html.index("<details>") < html.index("<summary>d ")
+
+
+def test_the_file_list_shows_a_very_deep_name():
+    html = _file_list([{"uuid": "1", "name": "a/" * 1000 + "deep.txt"}])
+    assert html.count("<summary>") == file_names.NESTED_LEVELS
+    assert ">deep.txt</a>" in html
 
 
 def test_the_file_list_shows_a_file_without_a_name():

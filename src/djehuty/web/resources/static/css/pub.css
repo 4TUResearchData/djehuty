@@ -29,7 +29,7 @@
 #wrapper #content #files .file-details { margin-left: auto }
 #wrapper #content #files .file-details .md5 { white-space: nowrap }
 #wrapper #content #files li.folder > details > ul { margin-left: .3em; padding-left: .8em; border-left: 1px solid #ccc }
-#wrapper #content #files summary { cursor: pointer; padding: .1em 0 }
+#wrapper #content #files summary { cursor: pointer; padding: .1em 0; overflow-wrap: anywhere }
 #wrapper #content #files summary .count { font-size: 75%; color: #666 }
 #wrapper #content #metadata #left_column  { width: 65%; margin-bottom:10px }
 #wrapper #content #metadata #right_column { float: right; width: 33%; margin-bottom:10px }

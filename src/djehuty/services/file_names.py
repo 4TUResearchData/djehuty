@@ -13,6 +13,11 @@ _REFUSED_CATEGORIES = {"Cc", "Cs", "Zl", "Zp"}
 
 OPEN_LEVELS = 3
 
+# The dataset page nests folders this deep at most. The folders below are
+# shown together as one folder, so a very deep name stays readable and
+# cannot break the page.
+NESTED_LEVELS = 20
+
 
 class InvalidFileNameError(ValueError):
     """Raised for a file name that cannot be stored."""
@@ -71,7 +76,8 @@ def clashing_name(name: str, existing_names: Iterable[str | None]) -> str | None
         folders.add(folder)
 
     for existing in existing_names:
-        if existing is not None and (existing in folders or existing.startswith(f"{name}/")):
+        stored = "/".join(_parts(existing))
+        if stored in folders or stored.startswith(f"{name}/"):
             return existing
     return None
 
@@ -137,11 +143,15 @@ def folder_tree(files: Iterable[dict]) -> dict:
     it starts 'open': it does when it is at most OPEN_LEVELS deep. Each
     file record is copied with a 'base_name': its own name without its
     folders. A file and a folder can share a name if they were stored
-    before such clashes were refused: both are shown.
+    before such clashes were refused: both are shown. Folders deeper than
+    NESTED_LEVELS are shown as one folder named with their path.
     """
     top = _new_folder(None, 0)
     for record in files:
         *folder_names, own_name = _parts(record.get("name")) or [record.get("name") or ""]
+        if len(folder_names) > NESTED_LEVELS:
+            deepest = "/".join(folder_names[NESTED_LEVELS - 1 :])
+            folder_names = [*folder_names[: NESTED_LEVELS - 1], deepest]
         folder = top
         folder["count"] += 1
         for folder_name in folder_names:
