@@ -14,6 +14,7 @@ import csv
 import json
 import logging
 import re
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from io import StringIO
 from urllib.parse import quote
@@ -24,8 +25,7 @@ from werkzeug.routing import Map, RequestRedirect
 from werkzeug.sansio.utils import get_host
 
 from djehuty.api.dependencies import get_db
-from djehuty.services import datacite
-from djehuty.services import email as email_service
+from djehuty.services import datacite, quotas
 from djehuty.utils.convenience import html_to_plaintext, value_or_none
 from djehuty.utils.rdf import uuid_to_uri
 from djehuty.views.dependencies import require_accepts, require_method, require_privilege
@@ -48,6 +48,7 @@ from djehuty.views.rendering import (
 )
 from djehuty.web import validator
 from djehuty.web.config import config
+from djehuty.web.database import SparqlInterface
 
 _log = logging.getLogger(__name__)
 
@@ -307,35 +308,22 @@ def admin_reports_embargoed_datasets(request: Request, db=Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 
-def _process_quota_request(request: Request, db, quota_request_uuid: str, status: str):
-    """Port of legacy ``__process_quota_request``, without its privilege check.
+def _process_quota_request(
+    request: Request,
+    db: SparqlInterface,
+    quota_request_uuid: str,
+    decide: Callable[[SparqlInterface, str], bool],
+) -> Response:
+    """Port of legacy ``__process_quota_request``.
 
-    Each route that calls it must have the guard
+    DECIDE is ``quotas.approve_quota_request`` or ``quotas.deny_quota_request``.
+    Each route that calls this must have the guard
     ``require_privilege("may_review_quotas")``.
     """
     if not validator.is_valid_uuid(quota_request_uuid):
         return error_400(request, db, "Invalid quota request UUID.", "InvalidQuotaRequestUUIError")
 
-    if db.update_quota_request(quota_request_uuid, status=status):
-        if status == "approved":
-            try:
-                record = db.quota_requests(quota_request_uuid=quota_request_uuid)[0]
-                subject = "Quota request approved"
-                requested_size = int(record["requested_size"] / 1000000000)
-                email_service.send_templated_email(
-                    db,
-                    [record["email"]],
-                    subject,
-                    "quota_approved",
-                    title=subject,
-                    email_address=record["email"],
-                    first_name=record["first_name"],
-                    requested_size=requested_size,
-                    base_url=config.base_url,
-                    support_email=config.support_email_address,
-                )
-            except (IndexError, KeyError):
-                _log.error("Unable to send e-mail for quota request %s.", quota_request_uuid)
+    if decide(db, quota_request_uuid):
         return RedirectResponse("/admin/quota-requests", status_code=302)
 
     return error_500()
@@ -346,9 +334,11 @@ def _process_quota_request(request: Request, db, quota_request_uuid: str, status
     methods=ANY_METHOD,
     dependencies=[Depends(require_privilege("may_review_quotas"))],
 )
-def admin_approve_quota_request(quota_request_uuid: str, request: Request, db=Depends(get_db)):
+def admin_approve_quota_request(
+    quota_request_uuid: str, request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
     """Implements /admin/approve-quota-request/<id>."""
-    return _process_quota_request(request, db, quota_request_uuid, "approved")
+    return _process_quota_request(request, db, quota_request_uuid, quotas.approve_quota_request)
 
 
 @router.api_route(
@@ -356,9 +346,11 @@ def admin_approve_quota_request(quota_request_uuid: str, request: Request, db=De
     methods=ANY_METHOD,
     dependencies=[Depends(require_privilege("may_review_quotas"))],
 )
-def admin_deny_quota_request(quota_request_uuid: str, request: Request, db=Depends(get_db)):
+def admin_deny_quota_request(
+    quota_request_uuid: str, request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
     """Implements /admin/deny-quota-request/<id>."""
-    return _process_quota_request(request, db, quota_request_uuid, "denied")
+    return _process_quota_request(request, db, quota_request_uuid, quotas.deny_quota_request)
 
 
 # ---------------------------------------------------------------------------

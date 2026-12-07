@@ -226,9 +226,11 @@ All require `may_administer`.
 If no item failed, it also clears the `datasets` and `collections` caches.
 
 The port uses `standard_doi` and `update_item_doi` from
-`djehuty.services.datacite`, and `send_templated_email` from
-`djehuty.services.email`. They match the legacy helpers: `update_item_doi`
-was brought in line with legacy's `__update_item_doi` after #401 changed it.
+`djehuty.services.datacite`. The quota service, `djehuty.services.quotas`,
+sends its e-mail with `send_templated_email` from `djehuty.services.email`.
+These helpers match legacy's. `update_item_doi` also has the change #401
+made to legacy's `__update_item_doi`: the `doi=` argument, which the
+licence update needs to send the container's DOI record to DataCite.
 
 ## Log lines
 
@@ -270,7 +272,8 @@ keeps these lines:
 
 The log also shows which logger wrote each line: `djehuty.web.wsgi` in
 legacy, and `djehuty.views.admin` in the port (`djehuty.views.rendering` for
-the `error_500` lines, `djehuty.dispatch` for the access line).
+the `error_500` lines, `djehuty.dispatch` for the access line and
+`djehuty.services.quotas` for the quota e-mail line).
 
 ## Legacy behaviour that is easy to get wrong
 

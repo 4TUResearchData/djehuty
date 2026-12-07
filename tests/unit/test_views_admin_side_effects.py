@@ -10,7 +10,8 @@ record of who did what.
 
 The expected values come from legacy: they are the AS-IS contract, so only
 change them when the contract changes. The one exception is the logger name:
-the lines name djehuty.views.admin, not legacy's djehuty.web.wsgi.
+the lines name djehuty.views.admin, or the service in djehuty.services that
+does the work, not legacy's djehuty.web.wsgi.
 """
 
 import logging
@@ -388,13 +389,17 @@ def _put_json(db, path, body):
     return client.put(path, json=body, headers={"Cookie": f"djehuty_session={ADMIN}"})
 
 
-def _log_lines(caplog):
-    """The lines the admin routes write, as (level, message). Lines from the
-    services they call, such as the e-mail service, are left out."""
+# The loggers of the admin routes and of the services that do their work.
+# Lines from the services those call, such as the e-mail service, are left out.
+_ADMIN_LOGGERS = ("djehuty.views", "djehuty.services.quotas")
+
+
+def _log_lines(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
+    """The lines the admin routes write, as (level, message)."""
     return [
         (record.levelname, record.getMessage())
         for record in caplog.records
-        if record.name.startswith("djehuty.views")
+        if record.name.startswith(_ADMIN_LOGGERS)
     ]
 
 
@@ -452,7 +457,11 @@ def test_the_approval_email(outbox, monkeypatch):
     [None, {"first_name": "Ada", "requested_size": 5_000_000_000}],
     ids=["no-record", "no-email"],
 )
-def test_an_email_that_cannot_be_prepared_is_only_logged(outbox, caplog, quota_record):
+def test_an_email_that_cannot_be_prepared_is_only_logged(
+    outbox: _Outbox,
+    caplog: pytest.LogCaptureFixture,
+    quota_record: dict[str, str | int] | None,
+) -> None:
     """The request is still approved."""
     db = _FakeDB(quota_record=quota_record)
     response = _get(db, f"/admin/approve-quota-request/{QUOTA_UUID}")
@@ -462,6 +471,7 @@ def test_an_email_that_cannot_be_prepared_is_only_logged(outbox, caplog, quota_r
     assert _log_lines(caplog) == [
         ("ERROR", f"Unable to send e-mail for quota request {QUOTA_UUID}.")
     ]
+    assert [r.name for r in caplog.records if r.levelname == "ERROR"] == ["djehuty.services.quotas"]
 
 
 @pytest.mark.parametrize("action", ["approve", "deny"])
