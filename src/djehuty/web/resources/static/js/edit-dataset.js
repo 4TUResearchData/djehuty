@@ -1189,6 +1189,35 @@ function toggle_access_level () {
     }
 }
 
+// A line saying why a file was not uploaded. MESSAGE is the server's answer,
+// or Dropzone's own reason when there is no XHR, such as a file too big.
+function upload_failure (filename, message, xhr) {
+    let text = `Failed to upload ${filename}`;
+    if (xhr && xhr.status === 413 && typeof message?.message === "string") {
+        return jQuery("<p/>").text(`${text}: you've reached your storage quota. `)
+            .append(jQuery("<a/>", { href: "/my/dashboard" }).text("Request more storage here"), ".");
+    }
+    let reason = null;
+    if (typeof message?.message === "string") {
+        reason = message.message;
+    } else if (typeof message === "string" && !xhr) {
+        reason = message;
+    } else if (xhr) {
+        reason = xhr.status ? `the server returned error ${xhr.status}.` : "the connection failed.";
+    }
+    return jQuery("<p/>").text(reason ? `${text}: ${reason}` : `${text}.`);
+}
+
+function upload_failures_message (failures, limit=10) {
+    let lines = failures.slice (0, limit);
+    let more  = failures.length - limit;
+    if (more > 0) {
+        lines.push (jQuery("<p/>").text(
+            `${more} more ${more === 1 ? "file was" : "files were"} not uploaded.`));
+    }
+    return lines;
+}
+
 function activate (dataset_uuid, permissions=null, callback=jQuery.noop) {
     install_sticky_header();
     install_touchable_help_icons();
@@ -1303,6 +1332,7 @@ function activate (dataset_uuid, permissions=null, callback=jQuery.noop) {
         jQuery(`#article_${dataset_uuid}`).show();
         new Quill('#description', { theme: '4tu' });
 
+        let upload_failures = [];
         var fileUploader = new Dropzone("#dropzone-field", {
             url:               `/v3/datasets/${dataset_uuid}/upload`,
             paramName:         "file",
@@ -1336,12 +1366,9 @@ function activate (dataset_uuid, permissions=null, callback=jQuery.noop) {
             complete: function (file) {
                 if (fileUploader.getUploadingFiles().length === 0 &&
                     fileUploader.getQueuedFiles().length === 0) {
-                    let rejected_files = fileUploader.getRejectedFiles();
-                    for (let rejected of rejected_files) {
-                        if (rejected.status == "error") {
-                            show_message ("failure", jQuery("<p/>").text(
-                                `Failed to upload '${rejected.upload.filename}'.`));
-                        }
+                    if (upload_failures.length > 0) {
+                        show_message ("failure", upload_failures_message (upload_failures));
+                        upload_failures = [];
                     }
                     render_files_for_dataset (dataset_uuid, fileUploader);
                 } else {
@@ -1349,11 +1376,8 @@ function activate (dataset_uuid, permissions=null, callback=jQuery.noop) {
                 }
                 fileUploader.removeFile(file);
             },
-            error: function(file, message) {
-                let reason = (typeof message === "string") ? message : message?.message;
-                let text   = `Failed to upload ${file.upload.filename}`;
-                show_message ("failure", jQuery("<p/>").text(
-                    reason ? `${text}: ${reason}` : `${text}.`));
+            error: function(file, message, xhr) {
+                upload_failures.push (upload_failure (file.upload.filename, message, xhr));
             }
         });
         if (!permissions.data_edit) { fileUploader.disable(); }
