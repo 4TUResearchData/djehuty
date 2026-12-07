@@ -857,10 +857,11 @@ function render_files_for_dataset (dataset_uuid, fileUploader) {
                 jQuery("#files tbody").append(row);
                 number_of_files += 1;
             }
-            jQuery("#remove-all-files").text(number_of_files === 1 ?
-                "Remove the file." : `Remove all ${number_of_files} files.`);
+            jQuery("#remove-all-files").text(`Remove all ${number_of_files} files.`)
+                .toggle(number_of_files > 1);
             jQuery("#files").show();
-            jQuery("#files-table-actions").show();
+            jQuery("#files-table-actions").toggle(number_of_files > 1 ||
+                                                  jQuery("#repair-md5s").length > 0);
             render_files_for_thumbnail (dataset_uuid);
         } else {
             jQuery("#files").hide();
