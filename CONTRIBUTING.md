@@ -156,12 +156,6 @@ git clone https://github.com/4TUResearchData/djehuty.git
 cd djehuty/
 ```
 
-To install your working copy into the current Python environment:
-
-```bash
-pip install .
-```
-
 ### Running the development environment
 
 To spin up a fully working local instance, run:
