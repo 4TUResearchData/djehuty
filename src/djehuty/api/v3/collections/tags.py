@@ -23,11 +23,12 @@ router = APIRouter(tags=["V3 / Collections / Tags"])
 )
 def list_collection_tags(
     collection_id: str,
+    limit: int | None = Query(None, ge=1),
     account=Depends(require_auth),
     db=Depends(get_db),
 ):
     collection = _resolve_collection_for_owner(db, collection_id, account["uuid"])
-    tags = db.tags(item_uri=collection["uri"], account_uuid=account["uuid"])
+    tags = db.tags(item_uri=collection["uri"], account_uuid=account["uuid"], limit=limit)
     return JSONResponse(content=[formatter.format_tag_record(t) for t in tags])
 
 

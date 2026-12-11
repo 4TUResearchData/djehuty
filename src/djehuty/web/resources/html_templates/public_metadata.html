@@ -97,8 +97,11 @@
             <h3 class="label">Keywords</h3>
             {%- for tag in tags|sort %}
             {%- set query = '"'~tag~'"' %}
-            <a class="corporate-identity public-button" href="/search?searchscope=tag&search={{query|urlencode}}">{{tag}}</a>
+            <a class="corporate-identity public-button{% if loop.index > 15 %} tag-extra{% endif %}" href="/search?searchscope=tag&search={{query|urlencode}}">{{tag}}</a>
             {%- endfor %}
+            {%- if tags|length > 15 %}
+            <a id="tags-toggle" class="corporate-identity" href="#" role="button" aria-expanded="false" data-more="+{{ tags|length - 15 }} more">+{{ tags|length - 15 }} more</a>
+            {%- endif %}
         </div>
 {%- set geo = item.geolocation %}
 {%- set lat = coordinates.lat %}

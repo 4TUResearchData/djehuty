@@ -118,8 +118,11 @@ const dataset_uuid = "{{item.container_uuid}}";
         <div id="tags">
             <h3 class="label">Keywords</h3>
     {%- for t in tags|sort(attribute='tag') %}
-            <a class="corporate-identity public-button" href="/search?searchscope=tag&search={{t.tag|urlencode}}">{{t.tag}}</a>
+            <a class="corporate-identity public-button{% if loop.index > 15 %} tag-extra{% endif %}" href="/search?searchscope=tag&search={{t.tag|urlencode}}">{{t.tag}}</a>
     {%- endfor %}
+    {%- if tags|length > 15 %}
+            <a id="tags-toggle" class="corporate-identity" href="#" role="button" aria-expanded="false" data-more="+{{ tags|length - 15 }} more">+{{ tags|length - 15 }} more</a>
+    {%- endif %}
         </div>
 {%- endif %}
 {%- if collections %}

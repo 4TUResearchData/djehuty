@@ -21,9 +21,14 @@ _TAGS_EXAMPLE = ["climate", "oceanography"]
     summary="List dataset tags",
     responses={200: _ok("The dataset's tags", _TAGS_EXAMPLE)},
 )
-def list_tags(dataset_id: DatasetId, account=Depends(get_current_account), db=Depends(get_db)):
+def list_tags(
+    dataset_id: DatasetId,
+    limit: int | None = Query(None, ge=1),
+    account=Depends(get_current_account),
+    db=Depends(get_db),
+):
     dataset = _resolve_readable(db, dataset_id, account)
-    tags = db.tags(item_uri=dataset["uri"])
+    tags = db.tags(item_uri=dataset["uri"], limit=limit)
     return JSONResponse(content=[formatter.format_tag_record(t) for t in tags])
 
 
