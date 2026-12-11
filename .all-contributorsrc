@@ -448,6 +448,15 @@
       "contributions": [
         "code"
       ]
+    },
+    {
+      "login": "abhishek-chattopadhyay",
+      "name": "Abhishek Chattopadhyay",
+      "avatar_url": "https://avatars.githubusercontent.com/u/94365504?v=4",
+      "profile": "https://github.com/abhishek-chattopadhyay",
+      "contributions": [
+        "doc"
+      ]
     }
   ],
   "commitConvention": "angular",
