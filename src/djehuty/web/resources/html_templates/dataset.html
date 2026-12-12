@@ -10,7 +10,7 @@
 <script src="/static/js/landing_page.js?cache=1790942921"></script>
 <script src="/static/js/quill.min.js"></script>
 <script src="/static/js/utils.js?cache=1744290797"></script>
-<link rel="stylesheet" type="text/css" href="/static/css/pub.css?cache=1742203405" />
+<link rel="stylesheet" type="text/css" href="/static/css/pub.css?cache=1796559189" />
 <link href="/static/css/quill.4tu.css" rel="stylesheet">
 <link href="/static/css/form.css?cache=1739977731" rel="stylesheet">
 <style nonce="{{nonce}}">
@@ -113,17 +113,9 @@ const dataset_uuid = "{{item.container_uuid}}";
     {%- if storage_maintenance %}
         <div class="notice-box"><p>The files for this dataset are temporarily unavailable while storage is under maintenance. Please check back later.</p></div>
     {%- else %}
+    {%- from "file_tree.html" import file_list %}
         <ul>
-    {%- for file in files %}
-            <li>
-              {%- if "size" in file: %}<span class="size">{{'{:,}'.format(file.size)}} bytes</span>{%- endif %}<!--
-              --><span class="md5">MD5:<code>{{file.computed_md5}}</code></span><!--
-              {%- if file.handle is defined and file.handle is not none %}
-              --><a href="https://hdl.handle.net/{{file.handle}}"><img src="/static/images/handle-logo.png" class="handle-icon" alt="Handle" /></a><!--
-              {%- endif %}
-              --><a class="corporate-identity" href="/file/{{item.container_uuid}}/{{file.uuid}}">{{file.name}}</a>
-            </li>
-    {%- endfor %}
+{{- file_list(file_tree, item.container_uuid) }}
     {%- if files|length > 1 %}
             <li class="zip">
                     <a id="download-all-files" class="corporate-identity" href="/ndownloader/items/{{item.container_uuid}}/versions/{{item.version | default('draft', False)}}">download all files (zip)</a>

@@ -14,6 +14,7 @@ from djehuty.api.models.common import ErrorResponse
 from djehuty.api.permissions import enforce_collaborative_permissions
 from djehuty.api.v3._shared import _ok
 from djehuty.api.v3.datasets._shared import DatasetId, _resolve_dataset
+from djehuty.services import file_names
 from djehuty.utils.rdf import uuid_to_uri
 from djehuty.web import formatter
 from djehuty.web.config import config
@@ -182,6 +183,21 @@ class _MultipartStreamReader:
     description=(
         "Stream-upload a single file into a draft dataset.\n\n"
         "Request body must be ``multipart/form-data`` with one file part.\n\n"
+        "The file's name comes from the ``filename`` of the file part. It may "
+        "include folders, separated by ``/``, such as "
+        "``raw/microscopy/image1.tif``. A Windows path with ``\\`` works too: "
+        "``raw\\microscopy\\image1.tif`` is stored as "
+        "``raw/microscopy/image1.tif``. djehuty removes empty and ``.`` "
+        "folders, so ``/raw//./image1.tif`` is stored as ``raw/image1.tif``.\n\n"
+        "The upload is refused with ``InvalidFileName`` when the name:\n"
+        "- is missing or empty\n"
+        "- ends with a folder instead of a file, such as ``raw/``\n"
+        "- has ``..`` as a folder or file name, such as ``../image1.tif``\n"
+        "- contains control characters, such as a line break or a tab\n\n"
+        "The upload is refused with ``FileNameConflict`` when a file and a "
+        "folder in the dataset would have the same name. For example, a file "
+        "called ``raw`` and a file called ``raw/image1.tif`` cannot both "
+        "exist, because ``raw`` would be both a file and a folder.\n\n"
         "Query parameters:\n"
         "- ``strict_check=1`` — reject empty files, duplicate MD5s, and "
         "MD5 mismatches; the ``md5`` parameter becomes required.\n"
@@ -189,7 +205,8 @@ class _MultipartStreamReader:
         "when ``strict_check=1``).\n\n"
         "Responses:\n"
         '- ``200`` — file accepted, ``{"location": "<base>/v3/file/<uuid>"}``\n'
-        "- ``400`` — empty file, malformed body, or MD5 mismatch\n"
+        "- ``400`` — empty file, malformed body, MD5 mismatch, or a file "
+        "name that is refused (see above)\n"
         "- ``403`` — account has no quota or no permission to edit dataset\n"
         "- ``409`` — duplicate file (only when ``strict_check=1``)\n"
         "- ``413`` — file exceeds remaining quota\n"
@@ -324,6 +341,13 @@ async def upload_file(
             filename = filename[1:-1]
     except IndexError:
         pass
+
+    # The name may include folders, such as 'raw/image1.tif'.
+    try:
+        filename = file_names.normalize(filename)
+        file_names.check_for_clash(db, dataset["uri"], account_uuid, filename)
+    except file_names.InvalidFileNameError as error:
+        raise InvalidInputError(str(error), error.code) from error
 
     headers_len = len(part_headers.encode("utf-8"))
     computed_file_size = bytes_to_read - read_ahead_bytes - headers_len - len(expected_end)

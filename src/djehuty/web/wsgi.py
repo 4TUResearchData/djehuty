@@ -32,7 +32,7 @@ from werkzeug.routing import Map, Rule
 from werkzeug.utils import redirect, send_file
 from werkzeug.wrappers import Request, Response
 
-from djehuty.services import versioning
+from djehuty.services import file_names, versioning
 from djehuty.utils.constants import (
     filetypes_by_extension,
     group_to_member,
@@ -5848,6 +5848,7 @@ class WebServer:
                                        authors=authors,
                                        contributors = contributors,
                                        files=files,
+                                       file_tree=file_names.folder_tree (files),
                                        files_size=files_size,
                                        services=services,
                                        tags=tags,
@@ -6536,13 +6537,14 @@ class WebServer:
                 return self.error_500 ("File download failed due to missing metadata.")
 
             self.__log_download_event (request, dataset["container_uuid"])
+            download_name = file_names.base_name (metadata["name"])
             if isinstance (file_path, s3.S3DownloadStreamer):
-                return self.__s3_download_response (request, file_path, metadata["name"])
+                return self.__s3_download_response (request, file_path, download_name)
             return send_file (file_path,
                               request.environ,
                               "application/octet-stream",
                               as_attachment=True,
-                              download_name=metadata["name"])
+                              download_name=download_name)
         except PermissionError:
             return self.error_403 (request, ("Back-end has no permission to "
                                              f"access file {file_path}."))
@@ -7903,14 +7905,19 @@ class WebServer:
                         "location": f"{config.base_url}/v2/account/articles/{dataset_id}/files/{file_id}"
                     })
 
+                supplied_md5 = validator.string_value (parameters, "md5", 32, 32)
+                name         = file_names.normalize (
+                                   validator.string_value (parameters, "name", 0, 255, True))
+                size         = validator.integer_value (parameters, "size", 0, pow(2, 63), True)
+                file_names.check_for_clash (self.db, dataset["uri"], account_uuid, name)
                 file_id = self.db.insert_file (
                     dataset_uri   = dataset["uri"],
                     account_uuid  = account_uuid,
                     is_link_only  = False,
                     upload_token  = self.token_from_request (request),
-                    supplied_md5  = validator.string_value  (parameters, "md5",  32, 32),
-                    name          = validator.string_value  (parameters, "name", 0,  255,        True),
-                    size          = validator.integer_value (parameters, "size", 0,  pow(2, 63), True))
+                    supplied_md5  = supplied_md5,
+                    name          = name,
+                    size          = size)
 
                 if file_id is None:
                     return self.error_500()
@@ -7921,6 +7928,8 @@ class WebServer:
 
             except validator.ValidationError as error:
                 return self.error_400 (request, error.message, error.code)
+            except file_names.InvalidFileNameError as error:
+                return self.error_400 (request, str(error), error.code)
             except (IndexError, KeyError):
                 pass
 
@@ -10597,6 +10606,13 @@ class WebServer:
                     filename = filename[1:-1]
             except IndexError:
                 pass
+
+            # The name may include folders, such as 'raw/image1.tif'.
+            try:
+                filename = file_names.normalize (filename)
+                file_names.check_for_clash (self.db, dataset["uri"], account_uuid, filename)
+            except file_names.InvalidFileNameError as error:
+                return self.error_400 (request, str(error), error.code)
 
             headers_len        = len(part_headers.encode('utf-8'))
             computed_file_size = request.content_length - read_ahead_bytes - headers_len - len(expected_end)

@@ -3,7 +3,7 @@
 <script src="/static/js/jquery-3.6.0.min.js"></script>
 <script src="/static/js/quill.min.js"></script>
 <script src="/static/js/utils.js?cache=1744290797"></script>
-<script src="/static/js/edit-dataset.js?cache=1747131610"></script>
+<script src="/static/js/edit-dataset.js?cache=1796492534"></script>
 <script src="/static/js/dropzone.min.js"></script>
 <script nonce="{{nonce}}">
 Dropzone.autoDiscover = false;
@@ -42,7 +42,7 @@ jQuery(document).ready(function (){
 {%- endfor %}
     activate ("{{container_uuid}}", permissions, function() {
 {%- if article.is_shared_with_me and not permissions.metadata_edit %}
-    jQuery("#content-wrapper :input").prop("disabled", "disabled").css("background", "#EEE");
+    jQuery("#content-wrapper :input").not("#choose-files, #select-folder, #folder-input").prop("disabled", "disabled").css("background", "#EEE");
     jQuery(".ql-editor").prop("contenteditable", false).css("background", "#EEE");
     jQuery(".upload-container").css("background", "#EEE");
 {%- endif %}
@@ -77,8 +77,10 @@ jQuery(document).ready(function (){
     text-align: center;
     color: #333;
 }
-.upload-container:hover { cursor: pointer; }
 .upload-container p { font-size: 1.2em; }
+#dropzone-field .dz-message { line-height: normal; margin: 1.25em 0; }
+#dropzone-field .drop-title { margin-bottom: .75em; }
+#dropzone-field .dz-message .form-button { margin: .25em .5em; font-family: inherit; font-size: 12pt; }
 .file-incomplete-warning { font-style: italic; color: red; }
 .file-size {
     background: #fffaea;
@@ -192,7 +194,8 @@ table#files tbody tr td:nth-child(3) { width: 15px; text-align: right; }
 .private-links-button a:hover { background: #7e9693 !important; }
 #doi-wrapper p { margin: 0pt; }
 .article-content-loader { display: none; }
-#files-table-actions { text-align: right; }
+#files-table-actions { text-align: right; margin: 1em 0 .75em 0; }
+#files-table-actions a + a { margin-left: 1.5em; }
 #thumbnails-wrapper input[type="radio"] { display: none; }
 .thumbnail-item { display: inline-block; overflow: hidden; margin: .5em; min-height: 180pt; max-height: 180pt;}
 .thumbnail-item-img-wrapper { display: block; margin: auto; min-height: 150pt; height: 150pt; line-height: 150pt; }
@@ -204,6 +207,7 @@ table#files tbody tr td:nth-child(3) { width: 15px; text-align: right; }
 .thumbnail-inactive label { border: 2pt solid #aaa; opacity: 0.5; }
 .thumbnail-active label { border: 2pt solid #f49120; opacity: 1.0; }
 #api-upload { text-align: left; }
+#api-upload > p:first-child { text-align: center; }
 #api-upload pre { font-size: 0.9em; white-space: pre-wrap; overflow-wrap: anywhere; }
 #api-upload-fold { display: none; }
 .no-margin { margin: 0em; padding: 0em; }
@@ -566,15 +570,24 @@ git push {{site_shorttag}} --tags</pre>
   </div>
   {% endif %}
 <form id="dropzone-field" class="upload-container dropzone" action="/v3/datasets/{{container_uuid}}/upload" method="post">
+  <div class="dz-message">
+    <div class="drop-title">Drop files or folders here to upload</div>
+    <button type="button" id="choose-files" class="form-button corporate-identity-standard-button">Choose files</button>
+    <span id="folder-upload"><button type="button" id="select-folder" class="form-button corporate-identity-standard-button">Choose a folder</button></span>
+  </div>
   <div class="fallback">
     <input type="file" name="file" id="file" aria-label="Upload file" multiple="">
   </div>
 </form>
+  <input type="file" id="folder-input" webkitdirectory multiple hidden>
   <div id="api-upload">
     <p>Or <a id="api-upload-toggle" href="#">upload from another computer or server</a>.</p>
     <div id="api-upload-fold" class="options-wrapper">
       <p>Files can also be uploaded through an API call for which a copy/pasteable example is displayed here:</p>
       <pre>curl --http1.1 -X POST "{{base_url}}/v3/datasets/{{container_uuid}}/upload" -H 'Accept: application/json' -H 'Authorization: token {{api_token}}' -F "file=@<strong>path/to/your/file/here</strong>"</pre>
+      <p>To upload the file into a folder, add <code>;filename=</code> and the name it should get, with its folders, just before the last <code>"</code>:</p>
+      <pre>curl --http1.1 -X POST "{{base_url}}/v3/datasets/{{container_uuid}}/upload" -H 'Accept: application/json' -H 'Authorization: token {{api_token}}' -F "file=@<strong>path/to/your/file/here</strong>;filename=<strong>raw/microscopy/image1.tif</strong>"</pre>
+      <p>This puts the file in the folder <code>raw/microscopy</code>, named <code>image1.tif</code>. Separate folders with <code>/</code>. Each command uploads one file, so to upload a whole folder, run it once for each file in it.</p>
       <p>The displayed token is valid until you log out. However, the token can be any token generated from the <a href="/my/dashboard">Dashboard</a> using the <a href="/my/sessions/new">Create API token</a> button.</p>
     </div>
   </div>
