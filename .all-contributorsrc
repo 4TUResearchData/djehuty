@@ -448,6 +448,15 @@
       "contributions": [
         "code"
       ]
+    },
+    {
+      "login": "isaldiviagonzatti",
+      "name": "Ignacio Saldivia Gonzatti",
+      "avatar_url": "https://avatars.githubusercontent.com/u/67236704?v=4",
+      "profile": "http://ignaciosg.com",
+      "contributions": [
+        "code"
+      ]
     }
   ],
   "commitConvention": "angular",
