@@ -431,7 +431,7 @@ def _put_json(db: _FakeDB, path: str, body: dict[str, Any]) -> Response:
 
 # The loggers of the admin routes and of the services that do their work.
 # Lines from the services those call, such as the e-mail service, are left out.
-_ADMIN_LOGGERS = ("djehuty.views", "djehuty.services.quotas")
+_ADMIN_LOGGERS = ("djehuty.views", "djehuty.services.quotas", "djehuty.services.account_merge")
 
 
 def _log_lines(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
@@ -566,6 +566,9 @@ def test_a_merge_clears_the_cache_and_is_logged(
             f"to account {TO_UUID}. Moved containers: {named}.",
         )
     ]
+    assert [r.name for r in caplog.records if r.name.startswith(_ADMIN_LOGGERS)] == [
+        "djehuty.services.account_merge"
+    ]
 
 
 def test_a_failed_merge_gives_500(caplog: pytest.LogCaptureFixture) -> None:
@@ -577,6 +580,9 @@ def test_a_failed_merge_gives_500(caplog: pytest.LogCaptureFixture) -> None:
     assert _log_lines(caplog) == [
         ("ERROR", f"Account merge from {FROM_UUID} to {TO_UUID} failed."),
         ("AUDIT", "Failed to merge accounts."),
+    ]
+    assert [r.name for r in caplog.records if r.levelname == "ERROR"] == [
+        "djehuty.services.account_merge"
     ]
 
 

@@ -272,8 +272,9 @@ keeps these lines:
 
 The log also shows which logger wrote each line: `djehuty.web.wsgi` in
 legacy, and `djehuty.views.admin` in the port (`djehuty.views.rendering` for
-the `error_500` lines, `djehuty.dispatch` for the access line and
-`djehuty.services.quotas` for the quota e-mail line).
+the `error_500` lines, `djehuty.dispatch` for the access line,
+`djehuty.services.quotas` for the quota e-mail line and
+`djehuty.services.account_merge` for the merge lines).
 
 ## Legacy behaviour that is easy to get wrong
 
@@ -283,9 +284,11 @@ privilege checks are guards in the route's decorator, in the order of the
 table below. The guards are in `djehuty.views.dependencies`, apart from the
 UUID check of `/admin/impersonate/<uuid>` (`_valid_account_uuid` in
 `djehuty.views.admin`): it comes before the privilege, so it is a guard too.
-The checks after the guards stay in the handler: the UUID of a quota request,
-the method of `/admin/sparql` (`GET` shows the page, `POST` runs the query,
-any other method gives `500`) and the body.
+The checks after the guards are in the handler, or in the service it calls:
+the UUID of a quota request, the method of `/admin/sparql` (`GET` shows the
+page, `POST` runs the query, any other method gives `500`) and the body. The
+merge routes read the JSON body in the handler and check its fields in
+`djehuty.services.account_merge`.
 
 | Routes | Order |
 |---|---|

@@ -4,8 +4,9 @@ Ports of the legacy ``ui_admin_*`` and ``api_admin_*`` handlers: the same
 checks in the same order, and the same answers. The checks that legacy does
 first (method, Accept, privilege, and the UUID of /admin/impersonate/<id>)
 are guards in each route's decorator, in legacy's order; the checks after
-them stay in the handler. The guards are in ``djehuty.views.dependencies``,
-apart from ``_valid_account_uuid`` below. What each route changes is listed in
+them are in the handler, or in the ``djehuty.services`` module it calls.
+The guards are in ``djehuty.views.dependencies``, apart from
+``_valid_account_uuid`` below. What each route changes is listed in
 docs/http-migration-admin-side-effects.md. These routes are kept out of the
 OpenAPI schema.
 """
@@ -27,7 +28,7 @@ from werkzeug.routing import Map, RequestRedirect
 from werkzeug.sansio.utils import get_host
 
 from djehuty.api.dependencies import get_db
-from djehuty.services import datacite, quotas
+from djehuty.services import account_merge, datacite, quotas
 from djehuty.utils.convenience import html_to_plaintext, value_or_none
 from djehuty.utils.rdf import uuid_to_uri
 from djehuty.views.dependencies import require_accepts, require_method, require_privilege
@@ -370,31 +371,6 @@ def admin_deny_quota_request(
 # ---------------------------------------------------------------------------
 
 
-def _lookup_account_for_merge(
-    db: SparqlInterface, email: object
-) -> tuple[dict[str, Any] | None, str | None]:
-    """Port of legacy ``__lookup_account_for_merge``.
-
-    Returns (account, error_message). Exactly one of the two is None.
-    """
-    if not isinstance(email, str) or not email.strip():
-        return None, "E-mail address is required."
-    account = db.account_by_email(email.strip())
-    if account is None:
-        return None, f"No account found for '{email}'."
-    return account, None
-
-
-def _merge_summary(account: dict[str, Any]) -> dict[str, Any]:
-    """The account fields the merge preview shows."""
-    return {
-        "uuid": account["uuid"],
-        "email": account.get("email"),
-        "first_name": account.get("first_name"),
-        "last_name": account.get("last_name"),
-    }
-
-
 @router.api_route(
     "/admin/users/merge/preview",
     methods=ANY_METHOD,
@@ -412,29 +388,12 @@ def admin_users_merge_preview(request: Request, db: SparqlInterface = Depends(ge
 
     from_email = value_or_none(parameters, "from_email")
     to_email = value_or_none(parameters, "to_email")
+    try:
+        preview = account_merge.preview_merge(db, from_email, to_email)
+    except account_merge.MergeRefusedError as refusal:
+        return error_400(request, db, str(refusal), 400)
 
-    from_account, error = _lookup_account_for_merge(db, from_email)
-    if from_account is None:
-        return error_400(request, db, f"Source account: {error}", 400)
-
-    to_account, error = _lookup_account_for_merge(db, to_email)
-    if to_account is None:
-        return error_400(request, db, f"Target account: {error}", 400)
-
-    if from_account["uuid"] == to_account["uuid"]:
-        return error_400(request, db, "Source and target accounts are the same.", 400)
-
-    containers = db.containers_for_account_merge(from_account["uuid"])
-
-    return legacy_response(
-        json.dumps(
-            {
-                "from_account": _merge_summary(from_account),
-                "to_account": _merge_summary(to_account),
-                "containers": containers,
-            }
-        )
-    )
+    return legacy_response(json.dumps(preview))
 
 
 @router.api_route(
@@ -457,42 +416,17 @@ def admin_users_merge_execute(request: Request, db: SparqlInterface = Depends(ge
 
     from_uuid = value_or_none(parameters, "from_account_uuid")
     to_uuid = value_or_none(parameters, "to_account_uuid")
-
-    if not validator.is_valid_uuid(from_uuid):
-        return error_400(request, db, "Invalid source account UUID.", 400)
-    if not validator.is_valid_uuid(to_uuid):
-        return error_400(request, db, "Invalid target account UUID.", 400)
-    if from_uuid == to_uuid:
-        return error_400(request, db, "Source and target accounts are the same.", 400)
-
-    from_account = db.account_by_uuid(from_uuid)
-    to_account = db.account_by_uuid(to_uuid)
-    if from_account is None:
-        return error_400(request, db, "Source account does not exist.", 400)
-    if to_account is None:
-        return error_400(request, db, "Target account does not exist.", 400)
-
-    containers = db.containers_for_account_merge(from_uuid)
-    container_uuids = [value_or_none(container, "container_uuid") for container in containers]
-    container_count = len(containers)
-    if not db.merge_account_ownership(from_uuid, to_uuid):
-        _log.error("Account merge from %s to %s failed.", from_uuid, to_uuid)
+    try:
+        moved = account_merge.merge_accounts(db, from_uuid, to_uuid, admin_uuid)
+    except account_merge.MergeRefusedError as refusal:
+        return error_400(request, db, str(refusal), 400)
+    except account_merge.MergeFailedError:
         return error_500("Failed to merge accounts.")
-
-    _log.info(
-        "Admin %s merged %s containers from account %s to account %s. Moved containers: %s.",
-        admin_uuid,
-        container_count,
-        from_uuid,
-        to_uuid,
-        ", ".join(filter(None, container_uuids)) or "(none)",
-    )
-    db.cache.invalidate_all()
 
     return legacy_response(
         json.dumps(
             {
-                "moved_containers": container_count,
+                "moved_containers": moved,
                 "from_account_uuid": from_uuid,
                 "to_account_uuid": to_uuid,
             }
