@@ -1520,12 +1520,9 @@ you used, so AI tools do not need to be credited as co-authors.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/4TUResearchData/djehuty.git
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nb">cd</span><span class="w"> </span>djehuty/
 </code></pre></div>
-<p>To install your working copy into the current Python environment:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>pip<span class="w"> </span>install<span class="w"> </span>.
-</code></pre></div>
 <h3 id="running-the-development-environment">Running the development environment</h3>
 <p>To spin up a fully working local instance, run:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>just<span class="w"> </span>dev
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>just<span class="w"> </span>dev
 </code></pre></div>
 <p>This builds and starts Docker containers for djehuty and
 <a href="https://github.com/openlink/virtuoso-opensource">Virtuoso</a> (SPARQL store).
@@ -1539,7 +1536,7 @@ licences, and a dev account with full admin privileges — no extra setup needed
 <p>Edit any Python file under <code>src/</code> and the server reloads automatically.</p>
 <p>To start the development environment with a Virtuoso database backup
 (e.g. to test against specific production data):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>just<span class="w"> </span><span class="nv">db_backup</span><span class="o">=</span>path/to/prod-2025-10-09_#1.bp<span class="w"> </span>dev
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>just<span class="w"> </span><span class="nv">db_backup</span><span class="o">=</span>path/to/prod-2025-10-09_#1.bp<span class="w"> </span>dev
 </code></pre></div>
 <p>Point <code>db_backup</code> at any one of the backup files. All siblings sharing
 the same prefix in that directory are applied in order, so a full backup
@@ -1553,7 +1550,7 @@ To see all available commands, run <code>just --list</code>.</p>
 <a href="https://docs.pytest.org/">pytest</a>. Tests run against a live djehuty +
 Virtuoso stack seeded with test data — all in containers, so no host
 Python or browser setup is required.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>just<span class="w"> </span><span class="nb">test</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>just<span class="w"> </span><span class="nb">test</span>
 </code></pre></div>
 <p>That single command builds the test image (with Playwright and
 chromium), brings up Virtuoso and djehuty, loads the SPARQL
@@ -1561,9 +1558,9 @@ permissions, runs <code>--initialize</code>, applies the seed dataset, and runs
 the suite inside the docker network. Coverage data lands in
 <code>docker/coverage/</code>; failure screenshots in <code>docker/test-results/</code>.</p>
 <p>Filter the run with any pytest argument:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>just<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-m<span class="w"> </span>smoke<span class="w">              </span><span class="c1"># one marker</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>just<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-k<span class="w"> </span>test_homepage<span class="w">      </span><span class="c1"># by keyword</span>
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>just<span class="w"> </span><span class="nb">test</span><span class="w"> </span>tests/test_auth.py<span class="w">    </span><span class="c1"># specific file</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>just<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-m<span class="w"> </span>smoke<span class="w">              </span><span class="c1"># one marker</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>just<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-k<span class="w"> </span>test_homepage<span class="w">      </span><span class="c1"># by keyword</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>just<span class="w"> </span><span class="nb">test</span><span class="w"> </span>tests/test_auth.py<span class="w">    </span><span class="c1"># specific file</span>
 </code></pre></div>
 <h4 id="marker-isolation">Marker isolation</h4>
 <p>CI runs each marker (<code>smoke</code>, <code>auth</code>, <code>dataset</code>, <code>admin</code>, <code>embargo</code>,
@@ -1572,8 +1569,8 @@ test never sees data left over from another marker. <code>just test</code> runs
 everything against one shared stack, which is faster but means a few
 state-sensitive tests can fail locally that pass in CI. When that
 happens, run the affected marker on its own:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>just<span class="w"> </span>clean<span class="w">   </span><span class="c1"># drop volumes for a truly fresh stack</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>just<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-m<span class="w"> </span>citation
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>just<span class="w"> </span>clean<span class="w">   </span><span class="c1"># drop volumes for a truly fresh stack</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>just<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-m<span class="w"> </span>citation
 </code></pre></div>
 <h4 id="ci">CI</h4>
 <p>Tests run automatically on every push via GitHub Actions. Each runner
@@ -1587,13 +1584,13 @@ Python file except <code>src/djehuty/web/wsgi.py</code>. New files
 are checked automatically. Ruff also formats the Python code blocks in
 Markdown files; put <code>&lt;!-- fmt: off --&gt;</code> and <code>&lt;!-- fmt: on --&gt;</code> around a block
 to leave it as it is.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>just<span class="w"> </span>lint
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>just<span class="w"> </span>lint
 </code></pre></div>
 <p>This runs <code>ruff check</code> (bugs, style errors, import sorting) and
 <code>ruff format --check</code> on those files, using the Ruff version pinned
 in <code>uv.lock</code>. CI runs the same recipe on every push and pull request, so a
 clean <code>just lint</code> locally means a green Lint job.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>just<span class="w"> </span>format
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>just<span class="w"> </span>format
 </code></pre></div>
 <p>That applies Ruff's automatic formatting and fixes to the same paths.</p>
 <h3 id="building-the-documentation">Building the documentation</h3>
@@ -1621,26 +1618,26 @@ request.</p>
 <h3 id="starting-point">Starting point</h3>
 <p>Because <code>djehuty</code> is installable as a Python package, the starting point can be
 found in <code>pyproject.toml</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="k">[project.scripts]</span>
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="n">djehuty</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;djehuty.ui:main&quot;</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="k">[project.scripts]</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="n">djehuty</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;djehuty.ui:main&quot;</span>
 </code></pre></div>
 <p>The tour starts at <a href="https://github.com/4TUResearchData/djehuty/blob/main/src/djehuty/ui.py">src/djehuty/ui.py</a> in the
 procedure called <code>main</code>.</p>
 <h3 id="how-djehuty-initializes">How <code>djehuty</code> initializes</h3>
 <p>The <code>main</code> procedure calls <code>main_inner</code>, which handles the command-line
 arguments. When invoking <code>djehuty web</code>, the following snippet handles it:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">djehuty.web.ui</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">web_ui</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="o">...</span>
-<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">command</span> <span class="o">==</span> <span class="s2">&quot;web&quot;</span><span class="p">:</span>
-<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>    <span class="n">web_ui</span><span class="o">.</span><span class="n">main</span><span class="p">(</span>
-<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>        <span class="n">args</span><span class="o">.</span><span class="n">config_file</span><span class="p">,</span>
-<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>        <span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>        <span class="n">args</span><span class="o">.</span><span class="n">initialize</span><span class="p">,</span>
-<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>        <span class="n">args</span><span class="p">,</span>
-<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>        <span class="n">extract_transactions_from_log</span><span class="p">,</span>
-<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a>        <span class="n">args</span><span class="o">.</span><span class="n">apply_transactions</span><span class="p">,</span>
-<a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a>    <span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">djehuty.web.ui</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">web_ui</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="o">...</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">command</span> <span class="o">==</span> <span class="s2">&quot;web&quot;</span><span class="p">:</span>
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>    <span class="n">web_ui</span><span class="o">.</span><span class="n">main</span><span class="p">(</span>
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>        <span class="n">args</span><span class="o">.</span><span class="n">config_file</span><span class="p">,</span>
+<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>        <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>        <span class="n">args</span><span class="o">.</span><span class="n">initialize</span><span class="p">,</span>
+<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>        <span class="n">args</span><span class="p">,</span>
+<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a>        <span class="n">extract_transactions_from_log</span><span class="p">,</span>
+<a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a>        <span class="n">args</span><span class="o">.</span><span class="n">apply_transactions</span><span class="p">,</span>
+<a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a>    <span class="p">)</span>
 </code></pre></div>
 <p>The entry-point for the <code>web</code> subcommand is found in
 <a href="https://github.com/4TUResearchData/djehuty/blob/main/src/djehuty/web/ui.py">src/djehuty/web/ui.py</a> at the <code>main</code> procedure.</p>
@@ -1652,7 +1649,7 @@ arguments. When invoking <code>djehuty web</code>, the following snippet handles
 procedure. Werkzeug calls the instance directly, which is handled by the
 <code>__call__</code> procedure of the <code>WebServer</code> class. The <code>__call__</code> procedure
 invokes its <code>wsgi</code> instance, configured as follows:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="bp">self</span><span class="o">.</span><span class="n">wsgi</span> <span class="o">=</span> <span class="n">SharedDataMiddleware</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__respond</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">static_roots</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="bp">self</span><span class="o">.</span><span class="n">wsgi</span> <span class="o">=</span> <span class="n">SharedDataMiddleware</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__respond</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">static_roots</span><span class="p">)</span>
 </code></pre></div>
 <p>The <code>__respond</code> procedure calls <code>__dispatch_request</code>, where the requested URI
 is translated into a procedure name using the <code>url_map</code>. Except for static
@@ -1663,32 +1660,32 @@ are handled by a procedure in the <code>WebServer</code> instance.</p>
 <a href="https://github.com/4TUResearchData/djehuty/blob/main/src/djehuty/web/wsgi.py">src/djehuty/web/wsgi.py</a>.</p>
 <h3 id="diving-into-the-code-that-displays-the-homepage">Diving into the code that displays the homepage</h3>
 <p>As an example, the <code>url_map</code> contains:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">R</span><span class="p">(</span><span class="s2">&quot;/&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">ui_home</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">R</span><span class="p">(</span><span class="s2">&quot;/&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">ui_home</span><span class="p">)</span>
 </code></pre></div>
 <p><code>self</code> is a reference to a <code>WebServer</code> instance, so we look for a procedure
 called <code>ui_home</code> inside that class. Most code editors have a "go to definition"
 feature to help navigate.</p>
 <p><code>ui_home</code> gathers summary numbers from the SPARQL endpoint:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="n">summary_data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">db</span><span class="o">.</span><span class="n">repository_statistics</span><span class="p">()</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">summary_data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">db</span><span class="o">.</span><span class="n">repository_statistics</span><span class="p">()</span>
 </code></pre></div>
 <p>And a list of the latest datasets:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">records</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">db</span><span class="o">.</span><span class="n">latest_datasets_portal</span><span class="p">(</span><span class="mi">30</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="n">records</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">db</span><span class="o">.</span><span class="n">latest_datasets_portal</span><span class="p">(</span><span class="mi">30</span><span class="p">)</span>
 </code></pre></div>
 <p>It then passes that information to <code>__render_template</code>, which renders
 <code>portal.html</code> from
 <a href="https://github.com/4TUResearchData/djehuty/tree/main/src/djehuty/web/resources/html_templates">src/djehuty/web/resources/html_templates</a>
 using <a href="https://jinja.palletsprojects.com/en/3.1.x/">Jinja</a>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">__render_template</span> <span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="s2">&quot;portal.html&quot;</span><span class="p">,</span>
-<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>                               <span class="n">summary_data</span> <span class="o">=</span> <span class="n">summary_data</span><span class="p">,</span>
-<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>                               <span class="n">latest</span> <span class="o">=</span> <span class="n">records</span><span class="p">,</span> <span class="o">...</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">__render_template</span> <span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="s2">&quot;portal.html&quot;</span><span class="p">,</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>                               <span class="n">summary_data</span> <span class="o">=</span> <span class="n">summary_data</span><span class="p">,</span>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>                               <span class="n">latest</span> <span class="o">=</span> <span class="n">records</span><span class="p">,</span> <span class="o">...</span><span class="p">)</span>
 </code></pre></div>
 <h3 id="database-communication">Database communication</h3>
 <p>In <code>ui_home</code>, we found a call to <code>self.db.repository_statistics</code>. To find
 where <code>self.db</code> is assigned:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="bp">self</span><span class="o">.</span><span class="n">db</span> <span class="o">=</span> <span class="n">database</span><span class="o">.</span><span class="n">SparqlInterface</span><span class="p">()</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="bp">self</span><span class="o">.</span><span class="n">db</span> <span class="o">=</span> <span class="n">database</span><span class="o">.</span><span class="n">SparqlInterface</span><span class="p">()</span>
 </code></pre></div>
 <p>And where <code>database</code> comes from:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">djehuty.web</span><span class="w"> </span><span class="kn">import</span> <span class="n">database</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">djehuty.web</span><span class="w"> </span><span class="kn">import</span> <span class="n">database</span>
 </code></pre></div>
 <p>This leads to
 <a href="https://github.com/4TUResearchData/djehuty/blob/main/src/djehuty/web/database.py">src/djehuty/web/database.py</a>.</p>
