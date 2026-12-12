@@ -429,9 +429,12 @@ def _put_json(db: _FakeDB, path: str, body: dict[str, Any]) -> Response:
     return client.put(path, json=body, headers={"Cookie": f"djehuty_session={ADMIN}"})
 
 
-# The loggers of the admin routes and of the services that do their work.
-# Lines from the services those call, such as the e-mail service, are left out.
-_ADMIN_LOGGERS = ("djehuty.views", "djehuty.services.quotas", "djehuty.services.account_merge")
+_ADMIN_LOGGERS = (
+    "djehuty.views",
+    "djehuty.services.quotas",
+    "djehuty.services.account_merge",
+    "djehuty.services.published_datasets",
+)
 
 
 def _log_lines(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
@@ -1123,5 +1126,6 @@ def test_a_partial_removal_gives_500_and_an_audit_line(
     assert response.status_code == 500
     assert response.json() == {"message": message, "code": "PartialRemoval"}
     assert _log_lines(caplog) == [("AUDIT", message)]
-    # The log names the admin module, as for the other admin lines.
-    assert [r.name for r in caplog.records if r.levelname == "AUDIT"] == ["djehuty.views.admin"]
+    assert [r.name for r in caplog.records if r.levelname == "AUDIT"] == [
+        "djehuty.services.published_datasets"
+    ]

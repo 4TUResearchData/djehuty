@@ -29,6 +29,7 @@ from werkzeug.urls import iri_to_uri
 from werkzeug.wrappers import Request as WerkzeugRequest
 
 from djehuty.api.dependencies import get_db
+from djehuty.utils import convenience
 from djehuty.utils.convenience import css_string
 from djehuty.web.config import config
 
@@ -120,11 +121,9 @@ def audit(message: str, logger: logging.Logger = _log) -> None:
     """Log MESSAGE at the AUDIT level, like legacy's ``self.log.audit``.
 
     The log shows the name of LOGGER with the line, so a route passes its own
-    module's logger. ``ui.py`` adds the AUDIT level at start-up; without it,
-    WARNING is used.
+    module's logger. See ``djehuty.utils.convenience.audit``.
     """
-    level = logging.getLevelName("AUDIT")
-    logger.log(level if isinstance(level, int) else logging.WARNING, message)
+    convenience.audit(message, logger)
 
 
 def build_page_context(request: Request, db) -> dict:

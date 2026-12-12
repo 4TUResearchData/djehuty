@@ -1096,92 +1096,26 @@ def admin_remove_files_execute(request: Request, db: SparqlInterface = Depends(g
     except validator.ValidationError as error:
         return error_400(request, db, error.message, error.code)
 
-    if (
-        container_uuid is None
-        or dataset_uuid is None
-        or confirm_doi is None
-        or expected_doi is None
-    ):
-        return error_400(
-            request,
-            db,
-            "Missing container_uuid, dataset_uuid, confirm_doi or expected_doi.",
-            "MissingRequiredField",
-        )
-    if not validator.is_valid_uuid(container_uuid):
-        return error_400(request, db, "Invalid container_uuid.", "InvalidUuid")
-    if not validator.is_valid_uuid(dataset_uuid):
-        return error_400(request, db, "Invalid dataset_uuid.", "InvalidUuid")
-    if owner_account_uuid is not None and not validator.is_valid_uuid(owner_account_uuid):
-        return error_400(request, db, "Invalid owner_account_uuid.", "InvalidUuid")
-    if not file_uuids:
-        return error_400(request, db, "No files selected.", "MissingRequiredField")
-    for file_uuid in file_uuids:
-        if not validator.is_valid_uuid(file_uuid):
-            return error_400(request, db, "Invalid file uuid in selection.", "InvalidUuid")
-
-    if confirm_doi.strip() != expected_doi.strip():
-        return error_400(
-            request, db, "Confirmation DOI does not match the dataset DOI.", "ConfirmationMismatch"
-        )
-
-    # The version must be a published version of this container, and its DOI
-    # must still be the one the administrator confirmed.
-    records = db.datasets(
-        dataset_uuid=dataset_uuid,
-        container_uuid=container_uuid,
-        is_published=True,
-        use_cache=False,
-        limit=1,
-    )
-    if not records:
-        return html_error(request, db, 404)
-    if value_or_none(records[0], "doi") != expected_doi.strip():
-        return error_400(
-            request,
-            db,
-            "The dataset DOI has changed; reload and try again.",
-            "ConfirmationMismatch",
-        )
-
-    # Only files of this version can be removed.
-    version_files = db.dataset_files(
-        dataset_uri=uuid_to_uri(dataset_uuid, "dataset"), private_view=True, limit=None
-    )
-    known_uuids = {file.get("uuid") for file in version_files or []}
-    if any(file_uuid not in known_uuids for file_uuid in file_uuids):
-        return error_400(
-            request,
-            db,
-            "One or more selected files are not part of this version.",
-            "UnknownFile",
-        )
-
     admin_uuid = value_or_none(db.account_by_session_token(cookie_token(request)), "uuid")
-    removed, failed_file_uuid = db.admin_remove_files_from_version(
-        container_uuid,
-        dataset_uuid,
-        file_uuids,
-        admin_uuid,
-        owner_account_uuid=owner_account_uuid,
-    )
-    if failed_file_uuid is not None:
-        # The files before the failed one are removed; the failed one and the
-        # rest are not. Name the failed file, or give its UUID.
-        failed_name = failed_file_uuid
-        for file in version_files or []:
-            if file.get("uuid") == failed_file_uuid:
-                failed_name = file.get("name") or failed_file_uuid
-                break
-        message = (
-            f"Removed {removed} of {len(file_uuids)} file(s), then failed on {failed_name}. "
-            "The removed files are detached; the rest were left in place."
+    try:
+        published_datasets.remove_files(
+            db,
+            container_uuid=container_uuid,
+            dataset_uuid=dataset_uuid,
+            confirm_doi=confirm_doi,
+            expected_doi=expected_doi,
+            file_uuids=file_uuids,
+            admin_uuid=admin_uuid,
+            owner_account_uuid=owner_account_uuid,
         )
-        audit(message, _log)
+    except published_datasets.ChangeRefusedError as refusal:
+        return error_400(request, db, str(refusal), refusal.code)
+    except published_datasets.DatasetNotFoundError:
+        return html_error(request, db, 404)
+    except published_datasets.PartialRemovalError as failure:
         return legacy_response(
-            json.dumps({"message": message, "code": "PartialRemoval"}), status_code=500
+            json.dumps({"message": str(failure), "code": "PartialRemoval"}), status_code=500
         )
-
     return respond_204()
 
 
