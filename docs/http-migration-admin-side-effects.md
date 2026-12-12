@@ -288,7 +288,9 @@ The checks after the guards are in the handler, or in the service it calls:
 the UUID of a quota request, the method of `/admin/sparql` (`GET` shows the
 page, `POST` runs the query, any other method gives `500`) and the body. The
 merge routes read the JSON body in the handler and check its fields in
-`djehuty.services.account_merge`.
+`djehuty.services.account_merge`. `embargos/update` and `retract/execute`
+read the values from the JSON body in the handler and check them in
+`djehuty.services.published_datasets`.
 
 | Routes | Order |
 |---|---|

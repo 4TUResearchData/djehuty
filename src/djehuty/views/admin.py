@@ -28,7 +28,7 @@ from werkzeug.routing import Map, RequestRedirect
 from werkzeug.sansio.utils import get_host
 
 from djehuty.api.dependencies import get_db
-from djehuty.services import account_merge, datacite, quotas
+from djehuty.services import account_merge, datacite, published_datasets, quotas
 from djehuty.utils.convenience import html_to_plaintext, value_or_none
 from djehuty.utils.rdf import uuid_to_uri
 from djehuty.views.dependencies import require_accepts, require_method, require_privilege
@@ -699,16 +699,13 @@ def admin_embargo_update(request: Request, db: SparqlInterface = Depends(get_db)
     except validator.ValidationError as error:
         return error_400(request, db, error.message, error.code)
 
-    if dataset_uuid is None or embargo_until_date is None:
-        return error_400(
-            request, db, "Missing dataset_uuid or embargo_until_date.", "MissingRequiredField"
+    # answers 204 even when nothing was changed, as in legacy.
+    try:
+        published_datasets.change_embargo(
+            db, dataset_uuid=dataset_uuid, embargo_until_date=embargo_until_date
         )
-    if not validator.is_valid_uuid(dataset_uuid):
-        return error_400(request, db, "Invalid dataset_uuid.", "InvalidUuid")
-
-    # As in legacy, the dataset is not looked up and the result is not
-    # checked: this answers 204 even when nothing was changed.
-    db.admin_update_embargo(dataset_uuid, embargo_until_date)
+    except published_datasets.ChangeRefusedError as refusal:
+        return error_400(request, db, str(refusal), refusal.code)
     return respond_204()
 
 
@@ -938,47 +935,20 @@ def admin_retract_execute(request: Request, db: SparqlInterface = Depends(get_db
     except validator.ValidationError as error:
         return error_400(request, db, error.message, error.code)
 
-    if (
-        container_uuid is None
-        or dataset_uuid is None
-        or confirm_doi is None
-        or expected_doi is None
-    ):
-        return error_400(
-            request,
-            db,
-            "Missing container_uuid, dataset_uuid, confirm_doi or expected_doi.",
-            "MissingRequiredField",
-        )
-    if not validator.is_valid_uuid(container_uuid):
-        return error_400(request, db, "Invalid container_uuid.", "InvalidUuid")
-    if not validator.is_valid_uuid(dataset_uuid):
-        return error_400(request, db, "Invalid dataset_uuid.", "InvalidUuid")
-    if owner_account_uuid is not None and not validator.is_valid_uuid(owner_account_uuid):
-        return error_400(request, db, "Invalid owner_account_uuid.", "InvalidUuid")
-
-    # The two DOIs are only compared with each other. Unlike the removal of
-    # files, the dataset is not looked up.
-    if confirm_doi.strip() != expected_doi.strip():
-        return error_400(
-            request, db, "Confirmation DOI does not match the dataset DOI.", "ConfirmationMismatch"
-        )
-
-    # Only a dataset with at most one published version can be retracted.
-    versions = db.dataset_versions(container_uri=uuid_to_uri(container_uuid, "container"))
-    if versions is not None and len(versions) > 1:
-        return error_400(
-            request,
-            db,
-            "This dataset has more than one published version and cannot be retracted "
-            "via this tool.",
-            "MultipleVersions",
-        )
-
     admin_uuid = value_or_none(db.account_by_session_token(cookie_token(request)), "uuid")
-    if not db.admin_retract_dataset(
-        container_uuid, dataset_uuid, admin_uuid, owner_account_uuid=owner_account_uuid
-    ):
+    try:
+        published_datasets.retract_dataset(
+            db,
+            container_uuid=container_uuid,
+            dataset_uuid=dataset_uuid,
+            confirm_doi=confirm_doi,
+            expected_doi=expected_doi,
+            admin_uuid=admin_uuid,
+            owner_account_uuid=owner_account_uuid,
+        )
+    except published_datasets.ChangeRefusedError as refusal:
+        return error_400(request, db, str(refusal), refusal.code)
+    except published_datasets.ChangeFailedError:
         return error_500()
     return respond_204()
 
