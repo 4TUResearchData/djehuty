@@ -28,7 +28,8 @@ jQuery(document).ready(function () {
             lines.push("<strong>v" + plan.new_latest + "</strong> stays public as the " +
                        "latest published version.");
         } else {
-            lines.push("No published versions remain, so first_online_date is cleared as well.");
+            lines.push("No published versions remain: the author will not be able to " +
+                       "create a new version of this dataset.");
         }
         return lines;
     }
