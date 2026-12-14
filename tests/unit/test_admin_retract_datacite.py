@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from djehuty.services import datacite
+from djehuty.services import datacite, retraction
 from djehuty.web import database
 from djehuty.web.config import config
 from djehuty.web.wsgi import WebServer
@@ -260,3 +260,14 @@ class TestExecuteEndpoint:
 
         assert response.status_code == 400
         assert puts == []
+
+
+def test_snapshot_is_taken_before_the_retract(server, puts, monkeypatch):
+    calls = []
+    monkeypatch.setattr(datacite, "retract_snapshot", lambda *args: calls.append("snapshot") or {})
+    server.db.plan_retract = lambda container, versions: _plan(selected=[1], remaining=[2, 3])
+    server.db.admin_retract_dataset = lambda *args, **kwargs: calls.append("retract") or True
+
+    retraction.retract(server.db, CONTAINER, [VERSION_UUIDS[1]])
+
+    assert calls == ["snapshot", "retract"]

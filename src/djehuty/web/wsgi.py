@@ -33,7 +33,7 @@ from werkzeug.routing import Map, Rule
 from werkzeug.utils import redirect, send_file
 from werkzeug.wrappers import Request, Response
 
-from djehuty.services import datacite, versioning
+from djehuty.services import retraction, versioning
 from djehuty.utils.constants import (
     filetypes_by_extension,
     group_to_member,
@@ -5166,25 +5166,17 @@ class WebServer:
                 admin_account_uuid = admin_account.get("uuid")
 
             try:
-                plan = self.db.plan_retract(container_uuid, version_uuids)
-                snapshot = {}
-                if datacite.is_enabled():
-                    snapshot = datacite.retract_snapshot(self.db, container_uuid, plan)
-
-                success = self.db.admin_retract_dataset(
+                warnings = retraction.retract(
+                    self.db,
                     container_uuid,
-                    admin_account_uuid,
-                    version_uuids=version_uuids,
+                    version_uuids,
+                    admin_account_uuid=admin_account_uuid,
                     owner_account_uuid=owner_account_uuid)
             except database.RetractRefused as refusal:
                 return self.error_400(request, str(refusal), refusal.code)
 
-            if not success:
+            if warnings is None:
                 return self.error_500 ()
-
-            warnings = []
-            if datacite.is_enabled():
-                warnings = datacite.sync_after_retract(self.db, container_uuid, snapshot, plan)
             if warnings:
                 return self.response(json.dumps({"warnings": warnings}))
             return self.respond_204()
