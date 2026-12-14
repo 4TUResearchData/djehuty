@@ -190,6 +190,26 @@ class TestSyncAfterRetract:
         )
         assert snapshot == {}
 
+    def test_unreadable_versions_become_warnings(self, server, puts, monkeypatch):
+        monkeypatch.setattr(datacite, "metadata_export_parameters", lambda *args, **kwargs: None)
+        warnings = _sync(server, [1], _plan(selected=[1], remaining=[]))
+
+        assert warnings == [
+            "DataCite: could not read version 1, hide its DOI by hand.",
+            f"DataCite: could not hide {CONTAINER_DOI}.",
+        ]
+        assert puts == []
+
+
+def test_publish_update_sends_url_and_xml(server, puts):
+    assert datacite.update_item_doi(server.db, CONTAINER, version=2)
+
+    doi, attributes = puts[0]
+    assert doi == VERSION_DOIS[2]
+    assert attributes["event"] == "publish"
+    assert attributes["url"] == f"{BASE_URL}/datasets/{CONTAINER}/2"
+    assert f">{VERSION_DOIS[2]}</identifier>" in _decoded_xml(attributes)
+
 
 class FakeRequest:
     method = "PUT"

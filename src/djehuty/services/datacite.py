@@ -250,9 +250,11 @@ def put_doi(doi, attributes):
         if response.status_code == 201:
             return True
         if response.status_code == 200:
-            _log.warning("Doi %s already active, updated", doi)
+            _log.info("Doi %s already active, updated", doi)
             return True
-        _log.error("DataCite responded with %s (%s)", response.status_code, response.text)
+        _log.error(
+            "DataCite responded with %s for %s (%s)", response.status_code, doi, response.text
+        )
     except requests.exceptions.RequestException as error:
         _log.error("Failed to update DOI %s: %s", doi, error)
 
@@ -277,12 +279,18 @@ def update_item_doi(db, item_id, version=None, item_type="dataset", from_draft=T
 
 
 def retract_snapshot(db, container_uuid, plan):
-    """Export parameters of the versions about to be retracted.  They cannot be
-    rebuilt afterwards, because the retract strips what they are built from."""
+    """Collect the metadata DataCite needs for the versions the plan is about to retract.
+
+    Return {version number: metadata}, where the metadata is the result of
+    metadata_export_parameters (DOI, title, authors, dates and so on), or None
+    for a version that cannot be read.  Skip versions without a DOI.
+
+    This is called before retract, which strips the metadata that the datacite XML is built from.
+    """
     snapshot = {}
     for version in plan["selected"]:
         parameters = metadata_export_parameters(db, container_uuid, version=version["version"])
-        if parameters is not None and value_or_none(parameters["item"], "doi"):
+        if parameters is None or value_or_none(parameters["item"], "doi"):
             snapshot[version["version"]] = parameters
 
     return snapshot
@@ -310,7 +318,9 @@ def sync_after_retract(db, container_uuid, snapshot, plan):
     container_doi = value_or_none(db.container(container_uuid), "doi")
 
     for number, parameters in snapshot.items():
-        if not _retract_doi(parameters["doi"], parameters, container_uuid, number):
+        if parameters is None:
+            warnings.append(f"DataCite: could not read version {number}, hide its DOI by hand.")
+        elif not _retract_doi(parameters["doi"], parameters, container_uuid, number):
             warnings.append(f"DataCite: could not hide {parameters['doi']}.")
 
     if not container_doi:
@@ -328,9 +338,11 @@ def sync_after_retract(db, container_uuid, snapshot, plan):
         )
         if not refreshed:
             warnings.append(f"DataCite: could not update {container_doi}.")
-    elif snapshot:
-        newest = snapshot[max(snapshot)]
-        if not _retract_doi(container_doi, newest, container_uuid, None):
+    else:
+        readable = [number for number, parameters in snapshot.items() if parameters is not None]
+        if not readable or not _retract_doi(
+            container_doi, snapshot[max(readable)], container_uuid, None
+        ):
             warnings.append(f"DataCite: could not hide {container_doi}.")
 
     return warnings
