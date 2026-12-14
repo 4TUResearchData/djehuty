@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
+from djehuty.services import datacite
 from djehuty.web import database
 from djehuty.web.config import config
 from djehuty.web.wsgi import WebServer
@@ -88,14 +89,13 @@ def settings(monkeypatch):
 @pytest.fixture
 def server(settings, monkeypatch):
     instance = WebServer.__new__(WebServer)
-    instance.log = logging.getLogger("test-retract-datacite")
     instance.db = SimpleNamespace(container=lambda uuid: {"doi": CONTAINER_DOI})
 
-    def export(container_uuid, version=None, item_type="dataset", from_draft=False):
+    def export(db, container_uuid, version=None, item_type="dataset", from_draft=False):
         doi = VERSION_DOIS[version or 3]
         return _parameters(doi, version or 3)
 
-    monkeypatch.setattr(instance, "_WebServer__metadata_export_parameters", export, raising=False)
+    monkeypatch.setattr(datacite, "metadata_export_parameters", export)
     return instance
 
 
@@ -104,9 +104,9 @@ def _decoded_xml(attributes):
 
 
 def _sync(server, snapshot_versions, plan):
-    snapshot = server._WebServer__retract_snapshot(CONTAINER, plan)
+    snapshot = datacite.retract_snapshot(server.db, CONTAINER, plan)
     assert sorted(snapshot) == sorted(snapshot_versions)
-    return server._WebServer__sync_datacite_after_retract(CONTAINER, snapshot, plan)
+    return datacite.sync_after_retract(server.db, CONTAINER, snapshot, plan)
 
 
 class TestSyncAfterRetract:
@@ -159,7 +159,7 @@ class TestSyncAfterRetract:
 
     def test_failure_is_logged_for_replay(self, server, puts, caplog):
         puts.status["code"] = 500
-        with caplog.at_level(logging.ERROR, logger="test-retract-datacite"):
+        with caplog.at_level(logging.ERROR, logger="djehuty.services.datacite"):
             _sync(server, [1], _plan(selected=[1], remaining=[2, 3]))
 
         assert (
@@ -181,13 +181,12 @@ class TestSyncAfterRetract:
 
     def test_versions_without_a_doi_are_skipped(self, server, puts, monkeypatch):
         monkeypatch.setattr(
-            server,
-            "_WebServer__metadata_export_parameters",
+            datacite,
+            "metadata_export_parameters",
             lambda *args, **kwargs: {"item": {"title": "t"}, "doi": "10.4121/predicted.v1"},
-            raising=False,
         )
-        snapshot = server._WebServer__retract_snapshot(
-            CONTAINER, _plan(selected=[1], remaining=[2])
+        snapshot = datacite.retract_snapshot(
+            server.db, CONTAINER, _plan(selected=[1], remaining=[2])
         )
         assert snapshot == {}
 
@@ -231,12 +230,7 @@ class TestExecuteEndpoint:
     def test_not_called_outside_production(self, server, puts, monkeypatch):
         monkeypatch.setattr(config, "in_production", False)
         snapshots = []
-        monkeypatch.setattr(
-            server,
-            "_WebServer__retract_snapshot",
-            lambda *args: snapshots.append(args),
-            raising=False,
-        )
+        monkeypatch.setattr(datacite, "retract_snapshot", lambda *args: snapshots.append(args))
 
         response, calls = _execute(server, _plan(selected=[1], remaining=[2, 3]))
 
