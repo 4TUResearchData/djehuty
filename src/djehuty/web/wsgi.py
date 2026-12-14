@@ -12136,7 +12136,8 @@ class WebServer:
             'organizations' : self.parse_organizations(value_or(item, 'organizations', '')),
             'contributors'  : self.parse_contributors (value_or(item, 'contributors' , '')),
             'references'    : self.db.references(item_uri=item_uri, limit=None),
-            'coordinates'   : coordinates
+            'coordinates'   : coordinates,
+            'highest_version': self.db.highest_version(container_uuid)
             }
         if is_dataset:
             parameters['fundings'] = self.db.fundings(item_uri=item_uri)
