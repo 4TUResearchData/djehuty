@@ -33,7 +33,7 @@ from werkzeug.routing import Map, Rule
 from werkzeug.utils import redirect, send_file
 from werkzeug.wrappers import Request, Response
 
-from djehuty.services import versioning
+from djehuty.services import datacite, versioning
 from djehuty.utils.constants import (
     filetypes_by_extension,
     group_to_member,
@@ -5168,8 +5168,8 @@ class WebServer:
             try:
                 plan = self.db.plan_retract(container_uuid, version_uuids)
                 snapshot = {}
-                if self.__datacite_enabled():
-                    snapshot = self.__retract_snapshot(container_uuid, plan)
+                if datacite.is_enabled():
+                    snapshot = datacite.retract_snapshot(self.db, container_uuid, plan)
 
                 success = self.db.admin_retract_dataset(
                     container_uuid,
@@ -5183,8 +5183,8 @@ class WebServer:
                 return self.error_500 ()
 
             warnings = []
-            if self.__datacite_enabled():
-                warnings = self.__sync_datacite_after_retract(container_uuid, snapshot, plan)
+            if datacite.is_enabled():
+                warnings = datacite.sync_after_retract(self.db, container_uuid, snapshot, plan)
             if warnings:
                 return self.response(json.dumps({"warnings": warnings}))
             return self.respond_204()
@@ -8442,100 +8442,6 @@ class WebServer:
             self.log.error ("Failed to update DOI %s: %s", doi, error)
 
         return False
-
-    def __datacite_enabled(self):
-        return config.in_production and not config.in_preproduction
-
-    def __datacite_put(self, doi, attributes):
-        """Procedure to update a DOI at DataCite.  Returns True on success."""
-
-        headers = {
-            "Accept": "application/vnd.api+json",
-            "Content-Type": "application/vnd.api+json"
-        }
-
-        try:
-            response = requests.put(f"{config.datacite_url}/dois/{doi}",
-                                    headers=headers,
-                                    auth=(config.datacite_id, config.datacite_password),
-                                    timeout=60,
-                                    json={"data": {"attributes": attributes}})
-            if response.status_code in (200, 201):
-                return True
-
-            self.log.error("DataCite responded with %s (%s)",
-                           response.status_code, response.text)
-        except requests.exceptions.RequestException:
-            self.log.error("Failed to update DOI %s: request failed.", doi)
-
-        return False
-
-    def __datacite_xml(self, parameters):
-        """Returns PARAMETERS as the base64 DataCite XML that the API expects."""
-
-        xml = str(xml_formatter.datacite(parameters, indent=False), encoding="utf-8")
-        xml = '<?xml version="1.0" encoding="UTF-8"?>' + xml.split('?>', 1)[1]
-        return str(base64.b64encode(xml.encode("utf-8")), "utf-8")
-
-    def __retract_snapshot(self, container_uuid, plan):
-        """Export parameters of the versions about to be retracted.  They cannot be
-        rebuilt afterwards, because the retract strips what they are built from."""
-
-        snapshot = {}
-        for version in plan["selected"]:
-            parameters = self.__metadata_export_parameters(container_uuid,
-                                                           version=version["version"],
-                                                           from_draft=False)
-            if parameters is not None and value_or_none(parameters["item"], "doi"):
-                snapshot[version["version"]] = parameters
-
-        return snapshot
-
-    def __retract_doi(self, doi, parameters, container_uuid, version):
-        """Hides DOI, points it at the tombstone and records the withdrawal date."""
-
-        withdrawn = {"date": date.today().isoformat(),
-                     "reason": "Retracted."}
-        parameters = dict(parameters, doi=doi, withdrawn=withdrawn)
-        url = landing_page_url(container_uuid, version, base_url=config.base_url)
-        attributes = {"event": "hide",
-                      "url": url,
-                      "xml": self.__datacite_xml(parameters)}
-        if self.__datacite_put(doi, attributes):
-            return True
-
-        self.log.error("DataCite retract failed, replay by hand: doi=%s event=hide url=%s",
-                       doi, url)
-        return False
-
-    def __sync_datacite_after_retract(self, container_uuid, snapshot, plan):
-        """Brings DataCite in line with a finished retract.  Returns warning strings."""
-
-        warnings = []
-        container_doi = value_or_none(self.db.container(container_uuid), "doi")
-
-        for number, parameters in snapshot.items():
-            if not self.__retract_doi(parameters["doi"], parameters, container_uuid, number):
-                warnings.append(f"DataCite: could not hide {parameters['doi']}.")
-
-        if not container_doi:
-            return warnings
-
-        if plan["remaining"]:
-            parameters = self.__metadata_export_parameters(container_uuid, from_draft=False)
-            refreshed = parameters is not None and self.__datacite_put(container_doi, {
-                "event": "publish",
-                "url": landing_page_url(container_uuid, base_url=config.base_url),
-                "xml": self.__datacite_xml(dict(parameters, doi=container_doi))
-            })
-            if not refreshed:
-                warnings.append(f"DataCite: could not update {container_doi}.")
-        elif snapshot:
-            newest = snapshot[max(snapshot)]
-            if not self.__retract_doi(container_doi, newest, container_uuid, None):
-                warnings.append(f"DataCite: could not hide {container_doi}.")
-
-        return warnings
 
     def __physical_sample_datacite_parameters (self, sample, doi):
         """Collect the parameters needed to render a physical sample's DataCite
