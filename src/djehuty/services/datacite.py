@@ -214,6 +214,7 @@ def metadata_export_parameters(db, item_id, version=None, item_type="dataset", f
         "contributors": parse_contributors(value_or(item, "contributors", "")),
         "references": db.references(item_uri=item_uri, limit=None),
         "coordinates": coordinates,
+        "highest_version": db.highest_version(container_uuid),
     }
     if is_dataset:
         parameters["fundings"] = db.fundings(item_uri=item_uri)

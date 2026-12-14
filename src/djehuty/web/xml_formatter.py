@@ -334,7 +334,9 @@ def datacite_tree(parameters, debug=False):
             container_doi = parameters["container_doi"]
             version = int(item["version"])
             if parameters["doi"] == container_doi:
-                for index in range(1, version + 1):
+                # Retracted versions keep their DOI, so they stay listed.
+                newest = max(version, value_or(parameters, "highest_version", 0))
+                for index in range(1, newest + 1):
                     maker.child(
                         relations_element,
                         "relatedIdentifier",
