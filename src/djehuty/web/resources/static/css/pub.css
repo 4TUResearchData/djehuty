@@ -57,6 +57,7 @@
 }
 #tags .tag-extra { display: none; }
 #tags.tags-expanded .tag-extra { display: inline-block; }
+#tags-toggle { white-space: nowrap; }
 #tags-toggle:focus:not(:focus-visible) { outline: none; }
 #collections ul li a { font-size: 14pt; }
 #download-all-files-message { display: none; border-radius: .5em; margin-top: 1em; }
