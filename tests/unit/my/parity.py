@@ -5,6 +5,7 @@ observation is the status, the redirect target, the body and the writes.
 """
 
 import copy
+import json
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -68,14 +69,18 @@ class RecordingDb:
             value = self.returns.get(name)
             return value(*args, **kwargs) if callable(value) else copy.deepcopy(value)
 
+        # Legacy puts the privilege test's __name__ in its audit messages.
+        call.__name__ = name
         return call
 
 
-def _observation(status, location, body, db):
+def _observation(status, headers, body, db):
     # Redirect bodies are framework boilerplate and 5xx bodies are not a contract.
     if 300 <= status < 400 or status >= 500:
         body = None
-    return Observation(status, location, body, db.writes)
+    elif body and headers.get("Content-Type", "").startswith("application/json"):
+        body = json.dumps(json.loads(body), sort_keys=True).encode()
+    return Observation(status, headers.get("Location"), body, db.writes)
 
 
 def legacy(request: Request) -> Observation:
@@ -96,10 +101,8 @@ def legacy(request: Request) -> Observation:
         )
     except Exception:  # noqa: BLE001
         # Legacy lets some exceptions escape, which a real server answers with a 500.
-        return _observation(500, None, None, db)
-    return _observation(
-        response.status_code, response.headers.get("Location"), response.get_data(), db
-    )
+        return _observation(500, {}, None, db)
+    return _observation(response.status_code, response.headers, response.get_data(), db)
 
 
 def new(request: Request) -> Observation:
@@ -119,7 +122,7 @@ def new(request: Request) -> Observation:
         data=request.form,
         json=request.json,
     )
-    return _observation(response.status_code, response.headers.get("location"), response.content, db)
+    return _observation(response.status_code, response.headers, response.content, db)
 
 
 def assert_same(monkeypatch, request: Request, first, second) -> Observation:

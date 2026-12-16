@@ -8,6 +8,7 @@ environment mirrors the legacy one (same template roots, autoescape, and the
 ``config`` singleton plus ``db`` permission checks -- no ``djehuty.web.wsgi``.
 """
 
+import logging
 import uuid
 from pathlib import Path
 
@@ -19,6 +20,8 @@ from jinja2 import Environment, FileSystemLoader
 from djehuty.api.dependencies import get_token
 from djehuty.utils.convenience import css_string
 from djehuty.web.config import config
+
+logger = logging.getLogger(__name__)
 
 # Same two loader roots as the legacy environment (wsgi.py): the internal
 # template directory and the filesystem root (for absolute static-page paths).
@@ -139,13 +142,27 @@ def render_page(
     return response
 
 
-def html_error(request: Request, db, status_code: int) -> Response:
+def html_error(
+    request: Request, db, status_code: int, audit_message: str | None = None
+) -> Response:
     """Port of legacy ``error_403``/``error_404``: HTML page or JSON by Accept."""
+    if audit_message is not None:
+        logger.audit(audit_message)
     if _accepts_content_type(request, "text/html", strict=True):
         template = "404.html" if status_code == 404 else "403.html"
         return render_page(request, db, template, status_code=status_code)
     message = "This resource does not exist." if status_code == 404 else "Not allowed."
     response = JSONResponse({"message": message}, status_code=status_code)
+    response.headers["Server"] = config.site_name
+    return response
+
+
+def html_error_400(request: Request, db, message: str, code: str) -> Response:
+    """Port of legacy ``error_400``: HTML page or JSON by Accept."""
+    errors = {"message": message, "code": code}
+    if _accepts_content_type(request, "text/html", strict=True):
+        return render_page(request, db, "400.html", status_code=400, message=errors)
+    response = JSONResponse(errors, status_code=400)
     response.headers["Server"] = config.site_name
     return response
 
@@ -162,6 +179,20 @@ def html_authorization_failed(request: Request, db) -> Response:
     return response
 
 
+def error_405(allowed_methods) -> Response:
+    """Port of legacy ``error_405``."""
+    response = PlainTextResponse(f"Acceptable methods: {allowed_methods}", status_code=405)
+    response.headers["Server"] = config.site_name
+    return response
+
+
+def respond_205() -> Response:
+    """Port of legacy ``respond_205``."""
+    response = Response(content=b"", status_code=205)
+    response.headers["Server"] = config.site_name
+    return response
+
+
 def error_406(allowed_formats: str = "text/html") -> Response:
     """Port of legacy ``error_406``."""
     response = PlainTextResponse(f"Acceptable formats: {allowed_formats}", status_code=406)
@@ -169,8 +200,10 @@ def error_406(allowed_formats: str = "text/html") -> Response:
     return response
 
 
-def error_500() -> Response:
+def error_500(audit_message: str | None = None) -> Response:
     """Port of legacy ``error_500`` (empty body)."""
+    if audit_message is not None:
+        logger.audit(audit_message)
     response = Response(content=b"", media_type="application/json", status_code=500)
     response.headers["Server"] = config.site_name
     return response

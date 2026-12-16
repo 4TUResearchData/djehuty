@@ -10,7 +10,13 @@ import argparse
 import json
 from pathlib import Path
 
-from djehuty.application import API_VERSIONS, create_app, swagger_html, version_schema
+from djehuty.application import (
+    API_VERSIONS,
+    SCHEMA_SECTIONS,
+    create_app,
+    swagger_html,
+    version_schema,
+)
 
 
 def build_documents(server_url: str | None = None) -> dict[str, dict]:
@@ -26,7 +32,7 @@ def build_documents(server_url: str | None = None) -> dict[str, dict]:
     # the `servers` entry stay in step.
     app = create_app(None, base_url=server_url)
     documents = {"swagger": app.openapi()}
-    for version in API_VERSIONS:
+    for version in SCHEMA_SECTIONS:
         documents[f"swagger-{version}"] = version_schema(app, f"/{version}", version)
 
     if server_url:
@@ -55,7 +61,7 @@ def write_index(out_dir: Path, server_url: str | None = None) -> Path:
     server_url says where the requests should go.
     """
     urls = [
-        {"url": f"swagger-{version}.json", "name": version} for version in reversed(API_VERSIONS)
+        {"url": f"swagger-{version}.json", "name": version} for version in reversed(SCHEMA_SECTIONS)
     ]
     urls.append({"url": "swagger.json", "name": "all"})
     filepath = out_dir / "index.html"

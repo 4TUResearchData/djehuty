@@ -182,7 +182,8 @@ Rules of the road:
 - Each group PR = the new router(s) + register the group in the dispatcher + tests.
 - **Porting a group starts with two artifacts, made before writing any code:**
   1. **A side-effect catalog.** For each legacy handler in the group, including its
-     private helpers, list every `db.*` write, cache invalidation, and e-mail send.
+     private helpers, list every `db.*` write, cache invalidation, e-mail send, and
+     audit log entry.
      The port must reproduce each row or consciously defer it with a note. Watch
      for calls to `db` methods that do not exist — nothing fails until the endpoint
      is actually exercised, so audit before porting, not after. The catalog is
