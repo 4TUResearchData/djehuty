@@ -35,6 +35,7 @@ class Request:
     headers: dict = field(default_factory=dict)
     form: dict | None = None
     json: dict | None = None
+    raw: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -75,8 +76,8 @@ class RecordingDb:
 
 
 def _observation(status, headers, body, db):
-    # Redirect bodies are framework boilerplate and 5xx bodies are not a contract.
-    if 300 <= status < 400 or status >= 500:
+    # Redirect and 415 bodies are framework boilerplate and 5xx bodies are not a contract.
+    if 300 <= status < 400 or status == 415 or status >= 500:
         body = None
     elif body and headers.get("Content-Type", "").startswith("application/json"):
         body = json.dumps(json.loads(body), sort_keys=True).encode()
@@ -96,7 +97,7 @@ def legacy(request: Request) -> Observation:
             request.path,
             method=request.method,
             headers={"Accept": "text/html", **request.headers},
-            data=request.form,
+            data=request.raw if request.raw is not None else request.form,
             json=request.json,
         )
     except Exception:  # noqa: BLE001
@@ -121,6 +122,7 @@ def new(request: Request) -> Observation:
         headers={"Accept": "text/html", **request.headers},
         data=request.form,
         json=request.json,
+        content=request.raw,
     )
     return _observation(response.status_code, response.headers, response.content, db)
 

@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends
 
 from djehuty.views.my.dashboard import router as dashboard_router
 from djehuty.views.my.dependencies import request_parameters
+from djehuty.views.my.sessions import router as sessions_router
 
 router = APIRouter(tags=["My"], dependencies=[Depends(request_parameters)])
 router.include_router(dashboard_router)
+router.include_router(sessions_router)

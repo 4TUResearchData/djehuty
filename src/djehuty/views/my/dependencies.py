@@ -21,19 +21,28 @@ async def request_parameters(request: Request) -> None:
     """Parse the form or JSON body, so the sync handlers can read it."""
     request.state.form = FormData()
     request.state.json = None
+    request.state.json_error = None
     content_type = request.headers.get("Content-Type", "")
     if content_type.startswith(("application/x-www-form-urlencoded", "multipart/form-data")):
         request.state.form = await request.form()
     elif "application/json" in content_type:
         try:
             request.state.json = json.loads(await request.body())
-        except ValueError:
-            pass
+        except ValueError as error:
+            request.state.json_error = f"Failed to decode JSON object: {error}"
+
+
+def get_form_value(request: Request, name: str):
+    """Return the first value of NAME from the form."""
+    values = request.state.form.getlist(name)
+    return values[0] if values else None
 
 
 def get_parameter(request: Request, name: str):
     """Return the first value of NAME from the form, else from the query string."""
-    values = request.state.form.getlist(name) or request.query_params.getlist(name)
+    if name in request.state.form:
+        return get_form_value(request, name)
+    values = request.query_params.getlist(name)
     return values[0] if values else None
 
 

@@ -19,6 +19,7 @@ RESPONSES = {
     404: "Malformed UUID, or the feature is not configured.",
     405: "Method not allowed.",
     406: "The client does not accept text/html.",
+    415: "The request body is not JSON.",
     500: "The operation failed.",
 }
 
