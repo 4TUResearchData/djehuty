@@ -86,14 +86,19 @@ def get_private_article_file(
         "The ``name`` may include folders, separated by ``/``, such as "
         "``raw/microscopy/image1.tif``. A Windows path with ``\\`` works too: "
         "``raw\\microscopy\\image1.tif`` is stored as "
-        "``raw/microscopy/image1.tif``. The whole name, folders included, can "
-        "be up to 255 characters long. djehuty removes empty and ``.`` "
-        "folders, so ``/raw//./image1.tif`` is stored as ``raw/image1.tif``.\n\n"
+        "``raw/microscopy/image1.tif``. Each folder and file name can be up to "
+        "255 characters long, and the whole name, folders included, up to 1024. "
+        "djehuty removes empty and ``.`` folders, so ``/raw//./image1.tif`` is "
+        "stored as ``raw/image1.tif``.\n\n"
         "The request is refused with ``InvalidFileName`` when the name:\n"
         "- is empty\n"
         "- ends with a folder instead of a file, such as ``raw/``\n"
         "- has ``..`` as a folder or file name, such as ``../image1.tif``\n"
-        "- contains control characters, such as a line break or a tab\n\n"
+        "- contains control characters, such as a line break or a tab\n"
+        "- has a folder or file name longer than 255 characters\n"
+        "- is longer than 1024 characters, folders included\n\n"
+        "A name sent with more than 4096 characters is refused with "
+        "``ValueTooLong`` instead.\n\n"
         "The request is refused with ``FileNameConflict`` when a file and a "
         "folder in the dataset would have the same name. For example, a file "
         "called ``raw`` and a file called ``raw/image1.tif`` cannot both "
@@ -119,24 +124,28 @@ def create_article_file(
         enforce_collaborative_permissions(db, account["uuid"], dataset, "dataset", "data_edit")
 
         if link is not None:
-            file_id = db.insert_file(
-                dataset_uri=dataset["uri"],
-                account_uuid=account["uuid"],
+            file_id = file_names.add_file(
+                db,
+                dataset["uri"],
+                account["uuid"],
+                None,
                 is_link_only=True,
                 download_url=link,
             )
         else:
             supplied_md5 = validator.string_value(body, "md5", 32, 32)
-            name = file_names.normalize(validator.string_value(body, "name", 0, 255, True))
+            name = file_names.normalize(
+                validator.string_value(body, "name", 0, file_names.MAX_SENT_LENGTH, True)
+            )
             size = validator.integer_value(body, "size", 0, pow(2, 63), True)
-            file_names.check_for_clash(db, dataset["uri"], account["uuid"], name)
-            file_id = db.insert_file(
-                dataset_uri=dataset["uri"],
-                account_uuid=account["uuid"],
+            file_id = file_names.add_file(
+                db,
+                dataset["uri"],
+                account["uuid"],
+                name,
                 is_link_only=False,
                 upload_token=token,
                 supplied_md5=supplied_md5,
-                name=name,
                 size=size,
             )
 

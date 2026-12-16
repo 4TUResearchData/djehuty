@@ -6,7 +6,10 @@ legacy stack. Also covers how the dataset page shows the folders, and the
 name a downloaded file is saved under.
 """
 
+import asyncio
 import logging
+import threading
+import time
 
 import jinja2
 import pytest
@@ -20,6 +23,7 @@ from djehuty.services import file_names
 from djehuty.utils import convenience
 from djehuty.web import s3
 from djehuty.web.config import config
+from djehuty.web.locks import LockTypes
 from djehuty.web.wsgi import WebServer
 
 convenience.add_logging_level("ACCESS", logging.INFO + 5)
@@ -36,6 +40,10 @@ DATASET = {
 BOUNDARY = "djehuty-test-boundary"
 CAFE_NFC = "Caf\u00e9"  # 'é' as one character, as Windows and Linux send it
 CAFE_NFD = "Cafe\u0301"  # 'e' plus a combining accent, as macOS may send it
+# Longer than 255 characters in all, though each folder and file name is shorter
+DEEP_NAME = "raw/" + "a" * 200 + "/" + "b" * 200 + ".tif"
+# Longer than 1024 characters in all
+TOO_LONG_NAME = "a/" * 512 + "b"
 PERSIAN = "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.txt"
 
 
@@ -112,6 +120,62 @@ def test_normalize_refuses(name):
     assert error.value.code == "InvalidFileName"
 
 
+def test_normalize_limits_each_folder_and_file_name():
+    name = "a" * 255 + "/" + "b" * 255
+    assert file_names.normalize(name) == name
+    for name in ("a" * 256, "a" * 256 + "/b.txt"):
+        with pytest.raises(file_names.InvalidFileNameError, match="Each folder and file"):
+            file_names.normalize(name)
+    with pytest.raises(file_names.InvalidFileNameError, match="Each folder and file"):
+        file_names.normalize("क़" * 128)
+
+
+def test_normalize_limits_the_length_of_the_whole_name():
+    name = ("a" * 254 + "/") * 4 + "b" * 4
+    assert len(name) == 1024
+    assert file_names.normalize(name) == name
+    with pytest.raises(file_names.InvalidFileNameError, match="folders included"):
+        file_names.normalize(name + "b")
+    assert file_names.normalize("//./" + name) == name
+    limit = file_names.MAX_SENT_LENGTH
+    assert file_names.normalize("/" * (limit - 20) + "a" * 20) == "a" * 20
+    for name in ("/" * (limit - 19) + "a" * 20, "/" * 1_000_000 + "a.txt"):
+        with pytest.raises(file_names.InvalidFileNameError, match="folders included"):
+            file_names.normalize(name)
+
+
+# ---------------------------------------------------------------------------
+# The service: the name in the headers of an upload
+# ---------------------------------------------------------------------------
+
+_PART = 'Content-Disposition: form-data; name="file"; '
+
+
+@pytest.mark.parametrize(
+    "headers, name",
+    [
+        (f'{_PART}filename="a.txt"\r\nContent-Type: text/plain\r\n', "a.txt"),
+        # Browsers and curl quote the name, so it may contain ';'
+        (f'{_PART}filename="results; final/a.csv"\r\n', "results; final/a.csv"),
+        # Backslashes are kept, and a '"' in the name arrives as '%22'
+        (f'{_PART}filename="raw\\microscopy\\a.tif"\r\n', "raw\\microscopy\\a.tif"),
+        (f'{_PART}filename="say %22hi%22.txt"\r\n', "say %22hi%22.txt"),
+        # Go's mime/multipart sends '\"' and '\\' instead
+        (f'{_PART}filename="say \\"hi\\".txt"\r\n', 'say "hi".txt'),
+        (f'{_PART}filename="raw\\\\microscopy\\\\a.tif"\r\n', "raw\\microscopy\\a.tif"),
+        # A browser name that ends in '\' is read as before
+        (f'{_PART}filename="abc\\"\r\n', "abc\\"),
+        # An unquoted name runs to the next ';' or the end of the line
+        (f"{_PART}filename=a.txt; size=5\r\n", "a.txt"),
+        (f"{_PART}filename=a.txt\r\nContent-Type: text/plain\r\n", "a.txt"),
+        (f'{_PART}filename=""\r\n', ""),
+        ('Content-Disposition: form-data; name="file"\r\n', None),
+    ],
+)
+def test_name_from_headers(headers, name):
+    assert file_names.name_from_headers(headers) == name
+
+
 # ---------------------------------------------------------------------------
 # The service: clashes between a file and a folder
 # ---------------------------------------------------------------------------
@@ -142,18 +206,78 @@ def test_clashing_name(name, existing_names, clash):
     assert file_names.clashing_name(name, existing_names) == clash
 
 
-def test_check_for_clash_reads_the_dataset_files():
-    class _Files:
-        def dataset_files(self, dataset_uri, account_uuid):
-            assert (dataset_uri, account_uuid) == ("dataset:d", "a1")
-            return [{"name": "raw"}, {"uuid": "a-link-without-a-name"}]
+class _FileList:
+    """A dataset's file list, read with dataset_files and added to with insert_file."""
 
-    file_names.check_for_clash(_Files(), "dataset:d", "a1", "notes.txt")
+    def __init__(self, names, delay=0.0):
+        self.records = [{"name": name} for name in names] + [{"uuid": "a-link-without-a-name"}]
+        self.delay = delay
+        self.reads = 0
+        self.inserted = []
+
+    def dataset_files(self, dataset_uri, account_uuid):
+        assert (dataset_uri, account_uuid) == ("dataset:d", "a1")
+        self.reads += 1
+        records = list(self.records)
+        time.sleep(self.delay)
+        return records
+
+    def insert_file(self, **kwargs):
+        self.inserted.append(kwargs)
+        self.records.append({"name": kwargs["name"]})
+        return f"file-{len(self.inserted)}"
+
+
+def _file_list_lock_is_free():
+    lock = file_names._locks.locks[LockTypes.FILE_LIST]
+    return not lock.locked()
+
+
+def test_add_file_reads_the_file_list_once():
+    db = _FileList(["raw"])
+    assert file_names.add_file(db, "dataset:d", "a1", "notes.txt", size=3) == "file-1"
+    assert db.reads == 1
+    (inserted,) = db.inserted
+    assert (inserted["name"], inserted["size"]) == ("notes.txt", 3)
+    assert [record.get("name") for record in inserted["existing_files"]] == ["raw", None]
+    assert _file_list_lock_is_free()
+
+
+def test_add_file_refuses_a_file_that_is_also_a_folder():
+    db = _FileList(["raw"])
     with pytest.raises(file_names.FileNameConflictError) as error:
-        file_names.check_for_clash(_Files(), "dataset:d", "a1", "raw/image1.tif")
+        file_names.add_file(db, "dataset:d", "a1", "raw/image1.tif")
     assert error.value.code == "FileNameConflict"
     # The message does not repeat the other file's name
     assert "raw" not in str(error.value)
+    assert db.inserted == []
+    assert _file_list_lock_is_free()
+
+
+def test_add_file_adds_a_link_without_a_name():
+    db = _FileList(["raw"])
+    assert file_names.add_file(db, "dataset:d", "a1", None, is_link_only=True) == "file-1"
+
+
+def test_add_file_lets_one_of_two_clashing_uploads_at_the_same_moment_pass():
+    # Reading the list is slow, so without the lock both uploads would read
+    # it before either is added, and both would pass the check
+    db = _FileList([], delay=0.2)
+    results = []
+
+    def add(name):
+        try:
+            results.append(file_names.add_file(db, "dataset:d", "a1", name))
+        except file_names.FileNameConflictError as error:
+            results.append(error.code)
+
+    threads = [threading.Thread(target=add, args=(name,)) for name in ("raw", "raw/x.tif")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(results) == ["FileNameConflict", "file-1"]
+    assert len(db.inserted) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -287,6 +411,10 @@ def _upload(post, filename):
         ("/raw//./image1.tif", "raw/image1.tif"),
         ("raw\\microscopy\\image1.tif", "raw/microscopy/image1.tif"),
         (f"{CAFE_NFD}/image1.tif", f"{CAFE_NFC}/image1.tif"),
+        ("results; final/a.csv", "results; final/a.csv"),
+        ('say \\"hi\\".txt', 'say "hi".txt'),
+        ("raw\\\\microscopy\\\\image1.tif", "raw/microscopy/image1.tif"),
+        (DEEP_NAME, DEEP_NAME),
     ],
 )
 def test_upload_stores_the_folders(stack, storage, sent, stored):
@@ -299,7 +427,18 @@ def test_upload_stores_the_folders(stack, storage, sent, stored):
 
 
 @pytest.mark.parametrize(
-    "sent", [None, "", "../image1.tif", "raw/../../image1.tif", "/", "raw/", "raw\\..\\x.tif"]
+    "sent",
+    [
+        None,
+        "",
+        "../image1.tif",
+        "raw/../../image1.tif",
+        "/",
+        "raw/",
+        "raw\\..\\x.tif",
+        "a" * 256,
+        TOO_LONG_NAME,
+    ],
 )
 def test_upload_refuses_a_bad_name(stack, storage, sent):
     post, db = stack
@@ -337,6 +476,25 @@ def test_upload_still_allows_an_equal_name(stack):
     assert [record["name"] for record in db.inserted] == ["raw/image1.tif"]
 
 
+def test_the_new_upload_adds_the_file_in_a_worker_thread(monkeypatch):
+    """add_file can wait for the file list lock, so it must not run on the
+    event loop: other requests to the new stack would wait with it.
+    """
+    loops = []
+
+    def add_file(*args, **kwargs):
+        try:
+            loops.append(asyncio.get_running_loop())
+        except RuntimeError:
+            loops.append(None)  # no event loop runs in a worker thread
+        return FILE_UUID
+
+    monkeypatch.setattr(file_names, "add_file", add_file)
+    response = _upload(_new_client(_Db()).post, "image1.tif")
+    assert response.status_code == 200
+    assert loops == [None]
+
+
 def _register(post, name):
     return post(
         f"/v2/account/articles/{CONTAINER_UUID}/files",
@@ -345,21 +503,40 @@ def _register(post, name):
     )
 
 
-@pytest.mark.parametrize("sent", ["/raw//microscopy/image1.tif", "raw\\microscopy\\image1.tif"])
-def test_register_stores_the_folders(stack, sent):
+@pytest.mark.parametrize(
+    "sent, stored",
+    [
+        ("/raw//microscopy/image1.tif", "raw/microscopy/image1.tif"),
+        ("raw\\microscopy\\image1.tif", "raw/microscopy/image1.tif"),
+        (DEEP_NAME, DEEP_NAME),
+    ],
+)
+def test_register_stores_the_folders(stack, sent, stored):
     post, db = stack
     response = _register(post, sent)
     assert response.status_code == 201
-    assert db.inserted[-1]["name"] == "raw/microscopy/image1.tif"
+    assert db.inserted[-1]["name"] == stored
 
 
-@pytest.mark.parametrize("name", ["", "raw/../image1.tif", "raw/"])
+@pytest.mark.parametrize(
+    "name", ["", "raw/../image1.tif", "raw/", TOO_LONG_NAME, "a" * 256, "क़" * 128]
+)
 def test_register_refuses_a_bad_name(stack, name):
     post, db = stack
     response = _register(post, name)
     assert response.status_code == 400
     assert _json(response)["code"] == "InvalidFileName"
     assert db.inserted == []
+
+
+def test_register_refuses_a_name_sent_far_too_long_before_tidying_it(stack):
+    post, db = stack
+    limit = file_names.MAX_SENT_LENGTH
+    assert _register(post, "/" * (limit - 5) + "a.txt").status_code == 201
+    response = _register(post, "/" * (limit - 4) + "a.txt")
+    assert response.status_code == 400
+    assert _json(response)["code"] == "ValueTooLong"
+    assert [record["name"] for record in db.inserted] == ["a.txt"]
 
 
 def test_register_refuses_a_file_that_is_also_a_folder(stack):

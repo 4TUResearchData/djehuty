@@ -2102,6 +2102,7 @@ class SparqlInterface:
         dataset_uri=None,
         account_uuid=None,
         file_uuid=None,
+        existing_files=None,
     ):
         """Procedure to add an file to the state graph."""
 
@@ -2135,9 +2136,10 @@ class SparqlInterface:
 
         if self.add_triples_from_graph(graph):
             dataset_uuid = rdf.uri_to_uuid(dataset_uri)
-            existing_files = self.dataset_files(
-                dataset_uri=dataset_uri, limit=None, account_uuid=account_uuid
-            )
+            if existing_files is None:
+                existing_files = self.dataset_files(
+                    dataset_uri=dataset_uri, limit=None, account_uuid=account_uuid
+                )
 
             # In the case where there are already files in the dataset,
             # we can append to the last blank node.

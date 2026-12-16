@@ -7892,9 +7892,8 @@ class WebServer:
                     return error_response
 
                 if link is not None:
-                    file_id = self.db.insert_file (
-                        dataset_uri        = dataset["uri"],
-                        account_uuid       = account_uuid,
+                    file_id = file_names.add_file (
+                        self.db, dataset["uri"], account_uuid, None,
                         is_link_only       = True,
                         download_url       = link)
 
@@ -7907,16 +7906,14 @@ class WebServer:
 
                 supplied_md5 = validator.string_value (parameters, "md5", 32, 32)
                 name         = file_names.normalize (
-                                   validator.string_value (parameters, "name", 0, 255, True))
+                                   validator.string_value (parameters, "name", 0,
+                                                           file_names.MAX_SENT_LENGTH, True))
                 size         = validator.integer_value (parameters, "size", 0, pow(2, 63), True)
-                file_names.check_for_clash (self.db, dataset["uri"], account_uuid, name)
-                file_id = self.db.insert_file (
-                    dataset_uri   = dataset["uri"],
-                    account_uuid  = account_uuid,
+                file_id = file_names.add_file (
+                    self.db, dataset["uri"], account_uuid, name,
                     is_link_only  = False,
                     upload_token  = self.token_from_request (request),
                     supplied_md5  = supplied_md5,
-                    name          = name,
                     size          = size)
 
                 if file_id is None:
@@ -10597,44 +10594,25 @@ class WebServer:
                                        "Expected Content-Disposition: form-data",
                                        "MalformedRequest")
 
-            filename = None
-            try:
-                # Extract filename.
-                filename = part_headers.split("filename=")[1].split(";")[0].split("\r\n")[0]
-                # Remove quotes from the filename.
-                if filename[0] == "\"" and filename[-1] == "\"":
-                    filename = filename[1:-1]
-            except IndexError:
-                pass
-
-            # The name may include folders, such as 'raw/image1.tif'.
-            try:
-                filename = file_names.normalize (filename)
-                file_names.check_for_clash (self.db, dataset["uri"], account_uuid, filename)
-            except file_names.InvalidFileNameError as error:
-                return self.error_400 (request, str(error), error.code)
-
             headers_len        = len(part_headers.encode('utf-8'))
             computed_file_size = request.content_length - read_ahead_bytes - headers_len - len(expected_end)
             bytes_to_read      = bytes_to_read - read_ahead_bytes - headers_len
             content_to_read    = bytes_to_read - len(expected_end)
 
             try:
-                self.locks.lock (locks.LockTypes.FILE_LIST)
-                file_uuid = self.db.insert_file (
-                    name          = filename,
+                filename  = file_names.normalize (file_names.name_from_headers (part_headers))
+                file_uuid = file_names.add_file (
+                    self.db, dataset["uri"], account_uuid, filename,
                     size          = computed_file_size,
                     is_link_only  = 0,
                     upload_url    = f"/article/{dataset_id}/upload",
-                    upload_token  = self.token_from_request (request),
-                    dataset_uri   = dataset["uri"],
-                account_uuid  = account_uuid)
+                    upload_token  = self.token_from_request (request))
+            except file_names.InvalidFileNameError as error:
+                return self.error_400 (request, str(error), error.code)
             except RuntimeError as error:
-                self.locks.unlock (locks.LockTypes.FILE_LIST)
-                self.error_500 (("Failed to create file metadata for "
-                                 f"{dataset_id}: {error}."))
+                return self.error_500 (("Failed to create file metadata for "
+                                        f"{dataset_id}: {error}."))
 
-            self.locks.unlock (locks.LockTypes.FILE_LIST)
             output_filename = os.path.join (config.storage, f"{dataset_id}_{file_uuid}")
 
             computed_md5 = None
