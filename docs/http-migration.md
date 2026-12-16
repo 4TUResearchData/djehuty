@@ -141,7 +141,7 @@ Each group is one PR and one toggle. Approximate route counts from the legacy UR
 | `public-ui`      | `/`, `/portal`, `/browse`, `/robots.txt`, `/sitemap.xml`, `/theme/`, `/categories/`, `/category`, `/institutions/`, `/authors/`, `/search`, `/opendap_to_doi`, `/feedback`, `/data_access_request` | ~15 | `ui_home`, `ui_categories`, ... |
 | `datasets-ui`    | `/datasets/`, `/articles/`, `/private_datasets/`                     |    ~9  | `ui_dataset`, `ui_private_dataset` |
 | `collections-ui` | `/collections/`, `/private_collections/`                            |    ~5  | `ui_collection`, `ui_private_collection` |
-| `my`             | `/my/`                                                               |   ~25  | `ui_my_*`        |
+| `my`             | `/my/`                                                               | ~32 | `ui_my_*` |
 | `admin`          | `/admin/`                                                            |   ~23  | `ui_admin_*`     |
 | `review`         | `/review/`                                                           |     5  | `ui_review_*`    |
 | `exports`        | `/export`, `/ndownloader`, `/file`                                  |    ~4  | export/download handlers |
