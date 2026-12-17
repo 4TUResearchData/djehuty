@@ -5,6 +5,7 @@ DELETE {
     {%- if not first_publication %}
     ?container     djht:latest_published_version ?latest_published_version .
     ?append_node   rdf:rest                      ?nil_value .
+    ?latest_published_version djht:is_latest     ?old_is_latest .
     {%- endif %}
     ?container        djht:draft                 ?draft_collection .
     ?draft_collection djht:is_latest             ?is_latest .
@@ -45,7 +46,10 @@ WHERE {
     FILTER (STR(?nil_value) = STR(rdf:nil))
     {%- endif %}
 
-    OPTIONAL { ?container djht:latest_published_version ?latest_published_version . }
+    OPTIONAL {
+      ?container djht:latest_published_version ?latest_published_version .
+      OPTIONAL { ?latest_published_version djht:is_latest ?old_is_latest . }
+    }
     OPTIONAL { ?draft_collection djht:is_latest     ?is_latest . }
     OPTIONAL { ?draft_collection djht:is_public     ?is_public . }
     OPTIONAL { ?draft_collection djht:is_editable   ?is_editable . }

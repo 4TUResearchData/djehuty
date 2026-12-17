@@ -289,10 +289,18 @@ def datacite_tree(parameters, debug=False):
                 )
 
     # 09 dates
-    if "published_date" in parameters:
-        maker.child(
-            maker.child(root, "dates"), "date", {"dateType": "Issued"}, parameters["published_date"]
-        )
+    withdrawn = value_or_none(parameters, "withdrawn")
+    if "published_date" in parameters or withdrawn:
+        dates_element = maker.child(root, "dates")
+        if "published_date" in parameters:
+            maker.child(dates_element, "date", {"dateType": "Issued"}, parameters["published_date"])
+        if withdrawn:
+            maker.child(
+                dates_element,
+                "date",
+                {"dateType": "Withdrawn", "dateInformation": withdrawn["reason"]},
+                withdrawn["date"],
+            )
 
     # 10 language
     if "language" in item:
@@ -326,7 +334,9 @@ def datacite_tree(parameters, debug=False):
             container_doi = parameters["container_doi"]
             version = int(item["version"])
             if parameters["doi"] == container_doi:
-                for index in range(1, version + 1):
+                # Retracted versions keep their DOI, so they stay listed.
+                newest = max(version, value_or(parameters, "highest_version", 0))
+                for index in range(1, newest + 1):
                     maker.child(
                         relations_element,
                         "relatedIdentifier",
