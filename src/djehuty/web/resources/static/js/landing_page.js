@@ -137,6 +137,13 @@ function render_draft_collections () {
     });
 }
 
+function toggle_tags (event) {
+    stop_event_propagation (event);
+    let expanded = jQuery("#tags").toggleClass("tags-expanded").hasClass("tags-expanded");
+    let toggle = jQuery("#tags-toggle").attr("aria-expanded", expanded);
+    toggle.text(expanded ? "show less" : toggle.data("more"));
+}
+
 jQuery(document).ready(function (){
     if (document.getElementById ("access-request-reason") !== null) {
         new Quill("#access-request-reason", { theme: "4tu" });
@@ -151,4 +158,5 @@ jQuery(document).ready(function (){
         stop_event_propagation (event);
     });
     jQuery("#versions-btn").on("click", toggle_versions);
+    jQuery("#tags-toggle").on("click", toggle_tags);
 });

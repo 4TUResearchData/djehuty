@@ -17,9 +17,12 @@ REFERENCES = {
         {"url": "https://doi.org/10.1234/draft-only"},
     ],
 }
+COLLECTION = {"uuid": "collection", "uri": "collection:draft", "account_uuid": "owner-1"}
+ELEVEN_TAGS = [{"tag": f"tag-{number}"} for number in range(11)]
 TAGS = {
     "dataset:v1": [{"tag": "published"}],
-    "dataset:draft": [{"tag": "published"}, {"tag": "draft-only"}],
+    "dataset:draft": ELEVEN_TAGS,
+    "collection:draft": ELEVEN_TAGS,
 }
 
 
@@ -47,8 +50,11 @@ class _Db:
     def references(self, item_uri=None, **kwargs):
         return REFERENCES[item_uri]
 
-    def tags(self, item_uri=None, **kwargs):
-        return TAGS[item_uri]
+    def collections(self, **kwargs):
+        return [COLLECTION]
+
+    def tags(self, item_uri=None, limit=10, **kwargs):
+        return TAGS[item_uri][:limit]
 
     def __getattr__(self, name):
         return lambda *a, **k: []
@@ -69,6 +75,14 @@ def test_tags_lists_the_draft(client):
     response = client.get(f"/v3/datasets/{CONTAINER}/tags", headers=AUTH)
     assert response.status_code == 200
     assert response.json() == [record["tag"] for record in TAGS["dataset:draft"]]
+
+
+@pytest.mark.parametrize(("query", "count"), [("", 11), ("?limit=10000", 11), ("?limit=5", 5)])
+@pytest.mark.parametrize("item_type", ["datasets", "collections"])
+def test_tags_honour_the_limit(client, item_type, query, count):
+    response = client.get(f"/v3/{item_type}/{CONTAINER}/tags{query}", headers=AUTH)
+    assert response.status_code == 200
+    assert len(response.json()) == count
 
 
 @pytest.mark.parametrize(
