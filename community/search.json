@@ -1,12 +1,5 @@
 [
   {
-    "objectID": "calendar/index.html",
-    "href": "calendar/index.html",
-    "title": "Calendar",
-    "section": "",
-    "text": "Want every Community Hour in your own calendar automatically? Subscribe to the meeting feed instead of adding each event one by one.\n\n\n\n\n\n\n   \n    \n    \n      Order By\n      Default\n      \n        Title\n      \n      \n        Description\n      \n      \n        Date - Oldest\n      \n      \n        Date - Newest\n      \n      \n        time\n      \n    \n  \n    \n      \n      \n    \n\n\n\n\n\n\nTitle\n\n\n\nDescription\n\n\n\nDate\n\n\n\ntime\n\n\n\n\n\n\n\n\ndjehuty Community Hour\n\n\nLatest developments and open discussion.\n\n\nJan 27, 2027\n\n\n15:00 CET\n\n\n\n\n\n\ndjehuty Community Hour\n\n\nLatest developments and open discussion.\n\n\nFeb 24, 2027\n\n\n15:00 CET\n\n\n\n\n\n\ndjehuty Community Hour\n\n\nLatest developments and open discussion.\n\n\nMar 31, 2027\n\n\n15:00 CEST\n\n\n\n\n\n\nNo matching items"
-  },
-  {
     "objectID": "community-hour/index.html",
     "href": "community-hour/index.html",
     "title": "Community Hour",
@@ -131,6 +124,13 @@
     "title": "About",
     "section": "Community resources",
     "text": "Community resources\n\ndjehuty GitHub repository\nDocumentation\nDiscussions\nIssue tracker\nRelease roadmap\nCommunity repository\nCommunity Hour meeting notes"
+  },
+  {
+    "objectID": "calendar/index.html",
+    "href": "calendar/index.html",
+    "title": "Calendar",
+    "section": "",
+    "text": "Want every Community Hour in your own calendar automatically? Subscribe to the meeting feed instead of adding each event one by one.\n\n\n\n\n\n\n   \n    \n    \n      Order By\n      Default\n      \n        Title\n      \n      \n        Description\n      \n      \n        Date - Oldest\n      \n      \n        Date - Newest\n      \n      \n        time\n      \n    \n  \n    \n      \n      \n    \n\n\n\n\n\n\nTitle\n\n\n\nDescription\n\n\n\nDate\n\n\n\ntime\n\n\n\n\n\n\n\n\ndjehuty Community Hour\n\n\nLatest developments and open discussion.\n\n\nJan 27, 2027\n\n\n15:00 CET\n\n\n\n\n\n\ndjehuty Community Hour\n\n\nLatest developments and open discussion.\n\n\nFeb 24, 2027\n\n\n15:00 CET\n\n\n\n\n\n\ndjehuty Community Hour\n\n\nLatest developments and open discussion.\n\n\nMar 31, 2027\n\n\n15:00 CEST\n\n\n\n\n\n\nNo matching items"
   },
   {
     "objectID": "index.html",
