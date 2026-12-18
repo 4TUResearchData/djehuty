@@ -2,14 +2,17 @@
 
 The caller checks the privilege and reads the request body. It turns
 ``ChangeRefusedError`` into a 400 with its code, ``DatasetNotFoundError`` into a
-404 and ``ChangeFailedError`` into a 500.
+404, ``ChangeUndoneError`` into a 502 and ``ChangeFailedError`` into a 500.
 """
 
 import logging
+from typing import NoReturn
 
+from djehuty.services import datacite
 from djehuty.utils.convenience import audit, value_or_none
 from djehuty.utils.rdf import uuid_to_uri
 from djehuty.web import validator
+from djehuty.web.config import config
 from djehuty.web.database import SparqlInterface
 
 _log = logging.getLogger(__name__)
@@ -33,6 +36,14 @@ class ChangeFailedError(RuntimeError):
 
 class PartialRemovalError(ChangeFailedError):
     """Raised when the database stopped partway through a removal. The message says how far."""
+
+
+class UndoFailedError(ChangeFailedError):
+    """Raised, after an audit line, when undoing a change failed too."""
+
+
+class ChangeUndoneError(RuntimeError):
+    """Raised when DataCite refused a DOI record, so the change was undone."""
 
 
 class DatasetNotFoundError(LookupError):
@@ -193,3 +204,180 @@ def remove_files(
     )
     audit(message, _log)
     raise PartialRemovalError(message)
+
+_DoiTarget = tuple[int | None, str | None]
+
+
+def _doi_target_name(target: _DoiTarget) -> str:
+    """Port of legacy ``__doi_target_name``."""
+    doi_version, doi_override = target
+    return doi_override or f"version {doi_version}"
+
+
+def _send_license_doi_records(
+    db: SparqlInterface, container_uuid: str, version: int | None, container_doi: str | None
+) -> tuple[list[_DoiTarget], _DoiTarget | None]:
+    """Port of legacy ``__send_license_doi_records``.
+
+    Sends the container DOI record, if the dataset has one, then the version
+    DOI record. The container DOI must be passed, or the version DOI would be
+    sent twice. Returns the records DataCite accepted, and the first one it
+    refused (None when it accepted all).
+    """
+    targets: list[_DoiTarget] = [(version, None)]
+    if container_doi:
+        targets.insert(0, (None, container_doi))
+
+    sent: list[_DoiTarget] = []
+    for target in targets:
+        doi_version, doi_override = target
+        if not datacite.update_item_doi(
+            db,
+            container_uuid,
+            item_type="dataset",
+            version=doi_version,
+            from_draft=False,
+            doi=doi_override,
+        ):
+            return sent, target
+        sent.append(target)
+
+    return sent, None
+
+
+def _undo_license_change(
+    db: SparqlInterface,
+    container_uuid: str,
+    dataset_uuid: str,
+    previous_license_url: str | None,
+    admin_uuid: str | None,
+    owner_account_uuid: str | None,
+    sent: list[_DoiTarget],
+    first_failed: _DoiTarget,
+) -> NoReturn:
+    """Port of legacy ``__undo_license_change``.
+
+    Writes the previous licence back, then sends the records DataCite already
+    accepted again. Raises ChangeUndoneError when that worked, and
+    UndoFailedError when it did not.
+    """
+    failed_name = _doi_target_name(first_failed)
+    _log.error(
+        "Updating DOI record %s failed; reverting the licence change for %s.",
+        failed_name,
+        dataset_uuid,
+    )
+
+    # previous_license_url is None for a dataset that had no licence: writing
+    # None clears the new licence again.
+    if not db.admin_update_license(
+        container_uuid,
+        dataset_uuid,
+        previous_license_url,
+        admin_uuid,
+        owner_account_uuid=owner_account_uuid,
+    ):
+        message = (
+            f"Reverting the licence for {dataset_uuid} ALSO failed; "
+            "the licence and the DOI records are now out of step."
+        )
+        audit(message, _log)
+        raise UndoFailedError(message)
+
+    for target in sent:
+        doi_version, doi_override = target
+        if not datacite.update_item_doi(
+            db,
+            container_uuid,
+            item_type="dataset",
+            version=doi_version,
+            from_draft=False,
+            doi=doi_override,
+        ):
+            message = (
+                f"The licence for {dataset_uuid} was reverted, but DOI record "
+                f"{_doi_target_name(target)} still states the new "
+                "licence; they are now out of step."
+            )
+            audit(message, _log)
+            raise UndoFailedError(message)
+
+    audit(
+        f"Undid the licence change for {dataset_uuid} because DOI "
+        f"record {failed_name} could not be updated.",
+        _log,
+    )
+    raise ChangeUndoneError(f"DOI record {failed_name} could not be updated.")
+
+
+def change_license(
+    db: SparqlInterface,
+    *,
+    container_uuid: str | None,
+    dataset_uuid: str | None,
+    new_license_url: str | None,
+    admin_uuid: str | None,
+    owner_account_uuid: str | None = None,
+) -> None:
+    """Change the licence of DATASET_UUID, the latest published version of CONTAINER_UUID.
+
+    In production, its DOI records are updated too, and the change is undone
+    when DataCite refuses one. Raises ChangeRefusedError when a check fails,
+    DatasetNotFoundError when the version is not found, ChangeFailedError
+    when the database did not store the licence, ChangeUndoneError when the
+    change was undone, and UndoFailedError, after an audit line, when the undo
+    failed too.
+    """
+    if container_uuid is None or dataset_uuid is None or new_license_url is None:
+        raise ChangeRefusedError(
+            "Missing container_uuid, dataset_uuid or new_license_url.", "MissingRequiredField"
+        )
+    if not validator.is_valid_uuid(container_uuid):
+        raise ChangeRefusedError("Invalid container_uuid.", "InvalidUuid")
+    if not validator.is_valid_uuid(dataset_uuid):
+        raise ChangeRefusedError("Invalid dataset_uuid.", "InvalidUuid")
+    if owner_account_uuid is not None and not validator.is_valid_uuid(owner_account_uuid):
+        raise ChangeRefusedError("Invalid owner_account_uuid.", "InvalidUuid")
+
+    allowed_urls = {row.get("url") for row in (db.licenses() or [])}
+    if new_license_url not in allowed_urls:
+        raise ChangeRefusedError(
+            "new_license_url is not in the configured license catalogue.", "UnknownLicense"
+        )
+
+    records = db.datasets(
+        dataset_uuid=dataset_uuid,
+        container_uuid=container_uuid,
+        is_published=True,
+        is_latest=True,
+        use_cache=False,
+        limit=1,
+    )
+    if not records:
+        raise DatasetNotFoundError(dataset_uuid)
+    previous_license_url = value_or_none(records[0], "license_url")
+    version = value_or_none(records[0], "version")
+    container_doi = value_or_none(records[0], "container_doi")
+
+    if not db.admin_update_license(
+        container_uuid,
+        dataset_uuid,
+        new_license_url,
+        admin_uuid,
+        owner_account_uuid=owner_account_uuid,
+    ):
+        raise ChangeFailedError("The database did not store the licence.")
+
+    if config.in_production and not config.in_preproduction:
+        sent, first_failed = _send_license_doi_records(db, container_uuid, version, container_doi)
+        if first_failed is not None:
+            _undo_license_change(
+                db,
+                container_uuid,
+                dataset_uuid,
+                previous_license_url,
+                admin_uuid,
+                owner_account_uuid,
+                sent,
+                first_failed,
+            )

@@ -35,7 +35,6 @@ from djehuty.views.dependencies import require_accepts, require_method, require_
 from djehuty.views.rendering import (
     MalformedJsonError,
     ViewError,
-    audit,
     cookie_token,
     error_400,
     error_500,
@@ -50,7 +49,6 @@ from djehuty.views.rendering import (
     werkzeug_response,
 )
 from djehuty.web import validator
-from djehuty.web.config import config
 from djehuty.web.database import SparqlInterface
 
 _log = logging.getLogger(__name__)
@@ -709,119 +707,6 @@ def admin_embargo_update(request: Request, db: SparqlInterface = Depends(get_db)
     return respond_204()
 
 
-_DoiTarget = tuple[int | None, str | None]
-
-
-def _doi_target_name(target: _DoiTarget) -> str:
-    """Port of legacy ``__doi_target_name``."""
-    doi_version, doi_override = target
-    return doi_override or f"version {doi_version}"
-
-
-def _send_license_doi_records(
-    db: SparqlInterface, container_uuid: str, version: int | None, container_doi: str | None
-) -> tuple[list[_DoiTarget], _DoiTarget | None]:
-    """Port of legacy ``__send_license_doi_records``.
-
-    Both DOI records of a published dataset state its licence: the container
-    DOI, if the dataset has one, and the version DOI. They are sent in that
-    order. Each target is (version, DOI): the container DOI is sent with no
-    version and its own DOI, the version DOI with its version and no DOI.
-    The container DOI must be passed: the metadata of a published version
-    names the version DOI, so without it the version DOI would be updated
-    twice.
-
-    Returns (sent, first_failed): the targets DataCite accepted, and the
-    first one it refused, or None when it accepted all of them.
-    """
-    targets: list[_DoiTarget] = [(version, None)]
-    if container_doi:
-        targets.insert(0, (None, container_doi))
-
-    sent: list[_DoiTarget] = []
-    for target in targets:
-        doi_version, doi_override = target
-        if not datacite.update_item_doi(
-            db,
-            container_uuid,
-            item_type="dataset",
-            version=doi_version,
-            from_draft=False,
-            doi=doi_override,
-        ):
-            return sent, target
-        sent.append(target)
-
-    return sent, None
-
-
-def _undo_license_change(
-    db: SparqlInterface,
-    container_uuid: str,
-    dataset_uuid: str,
-    previous_license_url: str | None,
-    admin_account_uuid: str | None,
-    owner_account_uuid: str | None,
-    sent: list[_DoiTarget],
-    first_failed: _DoiTarget,
-) -> Response:
-    """Port of legacy ``__undo_license_change``.
-
-    Writes the previous licence back, then sends the records DataCite already
-    accepted again, so they state the previous licence too. Returns the
-    answer: 502 when the undo worked, 500 when it did not.
-    """
-    failed_name = _doi_target_name(first_failed)
-    _log.error(
-        "Updating DOI record %s failed; reverting the licence change for %s.",
-        failed_name,
-        dataset_uuid,
-    )
-
-    # previous_license_url is None for a dataset that had no licence: writing
-    # None clears the new licence again.
-    if not db.admin_update_license(
-        container_uuid,
-        dataset_uuid,
-        previous_license_url,
-        admin_account_uuid,
-        owner_account_uuid=owner_account_uuid,
-    ):
-        return error_500(
-            f"Reverting the licence for {dataset_uuid} ALSO failed; "
-            "the licence and the DOI records are now out of step."
-        )
-
-    for target in sent:
-        doi_version, doi_override = target
-        if not datacite.update_item_doi(
-            db,
-            container_uuid,
-            item_type="dataset",
-            version=doi_version,
-            from_draft=False,
-            doi=doi_override,
-        ):
-            return error_500(
-                f"The licence for {dataset_uuid} was reverted, but DOI record "
-                f"{_doi_target_name(target)} still states the new "
-                "licence; they are now out of step."
-            )
-
-    audit(
-        f"Undid the licence change for {dataset_uuid} because DOI "
-        f"record {failed_name} could not be updated.",
-        _log,
-    )
-    body = {
-        "message": (
-            "The DOI record could not be updated, so nothing was changed. Please try again later."
-        ),
-        "code": "DoiUpdateFailed",
-    }
-    return legacy_response(json.dumps(body), status_code=502)
-
-
 @router.api_route(
     "/admin/update-published-dataset/license/update",
     methods=ANY_METHOD,
@@ -844,71 +729,33 @@ def admin_license_update(request: Request, db: SparqlInterface = Depends(get_db)
     except validator.ValidationError as error:
         return error_400(request, db, error.message, error.code)
 
-    if container_uuid is None or dataset_uuid is None or new_license_url is None:
-        return error_400(
-            request,
+    admin_uuid = value_or_none(db.account_by_session_token(cookie_token(request)), "uuid")
+    try:
+        published_datasets.change_license(
             db,
-            "Missing container_uuid, dataset_uuid or new_license_url.",
-            "MissingRequiredField",
+            container_uuid=container_uuid,
+            dataset_uuid=dataset_uuid,
+            new_license_url=new_license_url,
+            admin_uuid=admin_uuid,
+            owner_account_uuid=owner_account_uuid,
         )
-    if not validator.is_valid_uuid(container_uuid):
-        return error_400(request, db, "Invalid container_uuid.", "InvalidUuid")
-    if not validator.is_valid_uuid(dataset_uuid):
-        return error_400(request, db, "Invalid dataset_uuid.", "InvalidUuid")
-    if owner_account_uuid is not None and not validator.is_valid_uuid(owner_account_uuid):
-        return error_400(request, db, "Invalid owner_account_uuid.", "InvalidUuid")
-
-    allowed_urls = {row.get("url") for row in (db.licenses() or [])}
-    if new_license_url not in allowed_urls:
-        return error_400(
-            request,
-            db,
-            "new_license_url is not in the configured license catalogue.",
-            "UnknownLicense",
-        )
-
-    admin_account_uuid = value_or_none(db.account_by_session_token(cookie_token(request)), "uuid")
-
-    # admin_update_license only changes the latest published version, so the
-    # lookup asks for that version too.
-    records = db.datasets(
-        dataset_uuid=dataset_uuid,
-        container_uuid=container_uuid,
-        is_published=True,
-        is_latest=True,
-        use_cache=False,
-        limit=1,
-    )
-    if not records:
+    except published_datasets.ChangeRefusedError as refusal:
+        return error_400(request, db, str(refusal), refusal.code)
+    except published_datasets.DatasetNotFoundError:
         return html_error(request, db, 404)
-    previous_license_url = value_or_none(records[0], "license_url")
-    version = value_or_none(records[0], "version")
-    container_doi = value_or_none(records[0], "container_doi")
-
-    if not db.admin_update_license(
-        container_uuid,
-        dataset_uuid,
-        new_license_url,
-        admin_account_uuid,
-        owner_account_uuid=owner_account_uuid,
-    ):
+    except published_datasets.ChangeUndoneError:
+        body = {
+            "message": (
+                "The DOI record could not be updated, so nothing was changed. "
+                "Please try again later."
+            ),
+            "code": "DoiUpdateFailed",
+        }
+        return legacy_response(json.dumps(body), status_code=502)
+    except published_datasets.UndoFailedError:
+        return legacy_response(b"", status_code=500)
+    except published_datasets.ChangeFailedError:
         return error_500()
-
-    # DataCite is only updated in production, as in legacy.
-    if config.in_production and not config.in_preproduction:
-        sent, first_failed = _send_license_doi_records(db, container_uuid, version, container_doi)
-        if first_failed is not None:
-            return _undo_license_change(
-                db,
-                container_uuid,
-                dataset_uuid,
-                previous_license_url,
-                admin_account_uuid,
-                owner_account_uuid,
-                sent,
-                first_failed,
-            )
-
     return respond_204()
 
 

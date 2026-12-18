@@ -275,8 +275,8 @@ legacy, and `djehuty.views.admin` in the port (`djehuty.views.rendering` for
 the `error_500` lines, `djehuty.dispatch` for the access line,
 `djehuty.services.quotas` for the quota e-mail line,
 `djehuty.services.account_merge` for the merge lines and
-`djehuty.services.published_datasets` for the audit line of a partial file
-removal).
+`djehuty.services.published_datasets` for the lines of a licence undo and of a
+partial file removal).
 
 ## Legacy behaviour that is easy to get wrong
 
@@ -290,9 +290,11 @@ The checks after the guards are in the handler, or in the service it calls:
 the UUID of a quota request, the method of `/admin/sparql` (`GET` shows the
 page, `POST` runs the query, any other method gives `500`) and the body. The
 merge routes read the JSON body in the handler and check its fields in
-`djehuty.services.account_merge`. `embargos/update`, `retract/execute` and
-`remove-files/execute` read the values from the JSON body in the handler and
-check them in `djehuty.services.published_datasets`.
+`djehuty.services.account_merge`. The routes that change a published
+dataset read the values from the JSON body in the handler and check them in
+`djehuty.services.published_datasets`. They look up the administrator before
+those checks; legacy does it after them. That is one extra read: the answers
+and the writes are the same.
 
 | Routes | Order |
 |---|---|

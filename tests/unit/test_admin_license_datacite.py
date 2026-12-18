@@ -9,8 +9,8 @@ The database and the DataCite call are replaced by fakes that append each call
 to EVENTS, so a test can check what was written and in which order.
 
 These tests run on legacy. The new stack's tests for the same cases are in
-test_views_admin_side_effects.py and test_services_datacite.py, so this file
-can be deleted with legacy.
+test_views_admin_side_effects.py, test_services_published_datasets.py and
+test_services_datacite.py, so this file can be deleted with legacy.
 """
 
 import json

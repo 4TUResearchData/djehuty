@@ -974,7 +974,9 @@ def test_a_refused_doi_record_undoes_the_licence_change(
             "could not be updated.",
         ),
     ]
-    assert [r.name for r in caplog.records if r.levelname == "AUDIT"] == ["djehuty.views.admin"]
+    assert [r.name for r in caplog.records if r.levelname == "AUDIT"] == [
+        "djehuty.services.published_datasets"
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1032,6 +1034,9 @@ def test_a_failed_undo_gives_500(
             f"{VERSION_3}.",
         ),
         ("AUDIT", audit_line),
+    ]
+    assert [r.name for r in caplog.records if r.levelname == "AUDIT"] == [
+        "djehuty.services.published_datasets"
     ]
 
 

@@ -117,15 +117,6 @@ def set_cookie(response: Response, key: str, value: str) -> None:
     response.headers.append("set-cookie", dump_cookie(key, value, secure=config.in_production))
 
 
-def audit(message: str, logger: logging.Logger = _log) -> None:
-    """Log MESSAGE at the AUDIT level, like legacy's ``self.log.audit``.
-
-    The log shows the name of LOGGER with the line, so a route passes its own
-    module's logger. See ``djehuty.utils.convenience.audit``.
-    """
-    convenience.audit(message, logger)
-
-
 def build_page_context(request: Request, db) -> dict:
     """Build the ``layout.html`` context for a request, matching legacy.
 
@@ -243,7 +234,7 @@ def error_500(audit_log_message: str | None = None) -> Response:
     """Port of legacy ``error_500``: an empty 500, and AUDIT_LOG_MESSAGE in the log."""
     if audit_log_message is None:
         audit_log_message = "An unexpected error has occurred (HTTP 500)."
-    audit(audit_log_message)
+    convenience.audit(audit_log_message, _log)
     return legacy_response(b"", status_code=500)
 
 

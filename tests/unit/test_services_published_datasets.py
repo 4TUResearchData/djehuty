@@ -4,18 +4,22 @@ import copy
 import logging
 import pickle
 from collections.abc import Callable, Sequence
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
-from djehuty.services import published_datasets
+from djehuty.services import datacite, published_datasets
 from djehuty.services.published_datasets import (
     ChangeFailedError,
     ChangeRefusedError,
+    ChangeUndoneError,
     DatasetNotFoundError,
     PartialRemovalError,
+    UndoFailedError,
 )
 from djehuty.utils import convenience
+from djehuty.web.config import config
 from djehuty.web.database import SparqlInterface
 
 convenience.add_logging_level("AUDIT", logging.INFO + 6)
@@ -46,6 +50,38 @@ VERSION_LOOKUP: _Call = (
     },
 )
 FILES_LOOKUP: _Call = ("dataset_files", f"dataset:{DATASET_UUID}", True, None)
+# The licence change: version 3 is the latest published version, with CC BY.
+# The container has a DOI of its own, so DataCite gets two records: the
+# container DOI first, then the version DOI.
+CC_BY = "https://creativecommons.org/licenses/by/4.0/"
+CC0 = "https://creativecommons.org/publicdomain/zero/1.0/"
+CONTAINER_DOI = "10.5074/d"
+LATEST_RECORD: _Record = {
+    "uuid": DATASET_UUID,
+    "version": 3,
+    "container_doi": CONTAINER_DOI,
+    "license_url": CC_BY,
+}
+LATEST_LOOKUP: _Call = (
+    "datasets",
+    {
+        "dataset_uuid": DATASET_UUID,
+        "container_uuid": CONTAINER_UUID,
+        "is_published": True,
+        "is_latest": True,
+        "use_cache": False,
+        "limit": 1,
+    },
+)
+SEND_CONTAINER_DOI: _Call = (
+    "update_item_doi",
+    CONTAINER_UUID,
+    "dataset",
+    None,
+    False,
+    CONTAINER_DOI,
+)
+SEND_VERSION_DOI: _Call = ("update_item_doi", CONTAINER_UUID, "dataset", 3, False, None)
 
 
 class _FakeDB:
@@ -59,6 +95,8 @@ class _FakeDB:
         records: Sequence[_Record] = (VERSION_RECORD,),
         files: list[_Record] | None = FILES,
         removal_fails_on: str | None = None,
+        license_write_ok: bool = True,
+        license_undo_ok: bool = True,
     ) -> None:
         self.calls: list[_Call] = []
         self.versions = versions
@@ -67,6 +105,10 @@ class _FakeDB:
         self.records = list(records)
         self.files = files
         self.removal_fails_on = removal_fails_on
+        # The result of the first admin_update_license call (the new licence),
+        # and of the next one (the undo).
+        self.license_write_ok = license_write_ok
+        self.license_undo_ok = license_undo_ok
 
     def admin_update_embargo(self, dataset_uuid: str, new_embargo_until_date: str) -> bool:
         self.calls.append(("admin_update_embargo", dataset_uuid, new_embargo_until_date))
@@ -125,6 +167,31 @@ class _FakeDB:
         if self.removal_fails_on in file_uuids:
             return file_uuids.index(self.removal_fails_on), self.removal_fails_on
         return len(file_uuids), None
+
+    def licenses(self) -> list[_Record]:
+        self.calls.append(("licenses",))
+        return [{"url": CC_BY}, {"url": CC0}]
+
+    def admin_update_license(
+        self,
+        container_uuid: str,
+        dataset_uuid: str,
+        new_license_url: str | None,
+        admin_account_uuid: str | None,
+        owner_account_uuid: str | None = None,
+    ) -> bool:
+        is_undo = any(call[0] == "admin_update_license" for call in self.calls)
+        self.calls.append(
+            (
+                "admin_update_license",
+                container_uuid,
+                dataset_uuid,
+                new_license_url,
+                admin_account_uuid,
+                owner_account_uuid,
+            )
+        )
+        return self.license_undo_ok if is_undo else self.license_write_ok
 
 
 def _as_database(db: _FakeDB) -> SparqlInterface:
@@ -487,3 +554,303 @@ def test_a_partial_removal_is_audited(
     assert str(failure.value) == message
     assert isinstance(failure.value, ChangeFailedError)
     assert caplog.record_tuples == [(published_datasets.__name__, logging.INFO + 6, message)]
+
+
+# ---------------------------------------------------------------------------
+# Licence
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def doi_records(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """Replaces the DataCite update, in production. Each call is added to the
+    fake database's calls, so a test sees the order of the licence writes and
+    the DataCite updates. DataCite refuses the calls whose number is in
+    ``refused`` (1 is the first call)."""
+    updates = SimpleNamespace(refused=set())
+
+    def _update(
+        db: _FakeDB,
+        item_id: str,
+        version: int | None = None,
+        item_type: str = "dataset",
+        from_draft: bool = True,
+        doi: str | None = None,
+    ) -> bool:
+        db.calls.append(("update_item_doi", item_id, item_type, version, from_draft, doi))
+        number = sum(1 for call in db.calls if call[0] == "update_item_doi")
+        return number not in updates.refused
+
+    monkeypatch.setattr(datacite, "update_item_doi", _update)
+    monkeypatch.setattr(config, "in_production", True)
+    monkeypatch.setattr(config, "in_preproduction", False)
+    return updates
+
+
+def _license_write(url: str | None, owner: str | None = None) -> _Call:
+    """The admin_update_license call that writes URL."""
+    return ("admin_update_license", CONTAINER_UUID, DATASET_UUID, url, ADMIN_UUID, owner)
+
+
+# A licence change the service accepts, as keyword arguments.
+LICENSE_CHANGE: dict[str, str | None] = {
+    "container_uuid": CONTAINER_UUID,
+    "dataset_uuid": DATASET_UUID,
+    "new_license_url": CC0,
+}
+
+
+def _change_license(db: _FakeDB, **changes: str | None) -> None:
+    """Change the licence with the values of LICENSE_CHANGE, CHANGES replacing some."""
+    values = {**LICENSE_CHANGE, **changes}
+    published_datasets.change_license(
+        _as_database(db),
+        container_uuid=values["container_uuid"],
+        dataset_uuid=values["dataset_uuid"],
+        new_license_url=values["new_license_url"],
+        admin_uuid=ADMIN_UUID,
+        owner_account_uuid=values.get("owner_account_uuid"),
+    )
+
+
+@pytest.mark.usefixtures("doi_records")
+@pytest.mark.parametrize(
+    "record, sent",
+    [
+        (LATEST_RECORD, [SEND_CONTAINER_DOI, SEND_VERSION_DOI]),
+        ({**LATEST_RECORD, "container_doi": None}, [SEND_VERSION_DOI]),
+    ],
+    ids=["container-doi", "no-container-doi"],
+)
+@pytest.mark.parametrize("owner", [None, OWNER_UUID], ids=["no-owner", "owner"])
+def test_the_licence_and_the_doi_records_are_changed(
+    caplog: pytest.LogCaptureFixture, record: _Record, sent: list[_Call], owner: str | None
+) -> None:
+    """The catalogue is checked, the latest published version is looked up,
+    the licence is written, then the DOI records are updated from the
+    published version: the container DOI first. Nothing is logged."""
+    db = _FakeDB(records=[record])
+    with caplog.at_level(logging.INFO, logger=published_datasets.__name__):
+        _change_license(db, owner_account_uuid=owner)
+    assert db.calls == [("licenses",), LATEST_LOOKUP, _license_write(CC0, owner), *sent]
+    assert caplog.record_tuples == []
+
+
+@pytest.mark.usefixtures("doi_records")
+@pytest.mark.parametrize(
+    "in_production, in_preproduction",
+    [(False, False), (True, True)],
+    ids=["development", "preproduction"],
+)
+def test_outside_production_only_the_licence_is_written(
+    monkeypatch: pytest.MonkeyPatch, in_production: bool, in_preproduction: bool
+) -> None:
+    monkeypatch.setattr(config, "in_production", in_production)
+    monkeypatch.setattr(config, "in_preproduction", in_preproduction)
+    db = _FakeDB(records=[LATEST_RECORD])
+    _change_license(db)
+    assert db.calls == [("licenses",), LATEST_LOOKUP, _license_write(CC0)]
+
+
+_MISSING_LICENSE = "Missing container_uuid, dataset_uuid or new_license_url."
+_UNKNOWN_LICENSE = "new_license_url is not in the configured license catalogue."
+
+
+@pytest.mark.parametrize(
+    "changes, message, code, looked_up",
+    [
+        ({"container_uuid": None}, _MISSING_LICENSE, "MissingRequiredField", []),
+        ({"dataset_uuid": None}, _MISSING_LICENSE, "MissingRequiredField", []),
+        ({"new_license_url": None}, _MISSING_LICENSE, "MissingRequiredField", []),
+        (
+            {"container_uuid": "x", "new_license_url": None},
+            _MISSING_LICENSE,
+            "MissingRequiredField",
+            [],
+        ),
+        ({"container_uuid": "x"}, "Invalid container_uuid.", "InvalidUuid", []),
+        ({"dataset_uuid": "x"}, "Invalid dataset_uuid.", "InvalidUuid", []),
+        (
+            {"owner_account_uuid": "x", "new_license_url": "https://example.org/l"},
+            "Invalid owner_account_uuid.",
+            "InvalidUuid",
+            [],
+        ),
+        (
+            {"new_license_url": "https://example.org/l"},
+            _UNKNOWN_LICENSE,
+            "UnknownLicense",
+            [("licenses",)],
+        ),
+    ],
+    ids=[
+        "no-container",
+        "no-dataset",
+        "no-licence",
+        "invalid-container-and-no-licence",
+        "invalid-container",
+        "invalid-dataset",
+        "invalid-owner-and-unknown-licence",
+        "unknown-licence",
+    ],
+)
+def test_the_licence_change_is_refused(
+    changes: dict[str, str | None], message: str, code: str, looked_up: list[_Call]
+) -> None:
+    """Missing values first, then the UUIDs, then the licence catalogue.
+    Nothing is changed."""
+    db = _FakeDB(records=[LATEST_RECORD])
+    with pytest.raises(ChangeRefusedError) as refusal:
+        _change_license(db, **changes)
+    assert (str(refusal.value), refusal.value.code) == (message, code)
+    assert db.calls == looked_up
+
+
+def test_a_version_that_is_not_the_latest_published_one() -> None:
+    db = _FakeDB(records=[])
+    with pytest.raises(DatasetNotFoundError):
+        _change_license(db)
+    assert db.calls == [("licenses",), LATEST_LOOKUP]
+
+
+@pytest.mark.usefixtures("doi_records")
+def test_a_licence_the_database_did_not_store() -> None:
+    """Nothing is sent to DataCite, and there is nothing to undo."""
+    db = _FakeDB(records=[LATEST_RECORD], license_write_ok=False)
+    with pytest.raises(ChangeFailedError) as failure:
+        _change_license(db)
+    assert type(failure.value) is ChangeFailedError
+    assert db.calls == [("licenses",), LATEST_LOOKUP, _license_write(CC0)]
+
+
+def _undo_lines(failed_name: str) -> list[tuple[str, int, str]]:
+    """The log lines of an undo that worked."""
+    return [
+        (
+            published_datasets.__name__,
+            logging.ERROR,
+            f"Updating DOI record {failed_name} failed; reverting the licence change for "
+            f"{DATASET_UUID}.",
+        ),
+        (
+            published_datasets.__name__,
+            logging.INFO + 6,
+            f"Undid the licence change for {DATASET_UUID} because DOI record {failed_name} "
+            "could not be updated.",
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "record, refused, calls, failed_name",
+    [
+        # Nothing was accepted, so nothing is sent again.
+        (
+            LATEST_RECORD,
+            {1},
+            [_license_write(CC0), SEND_CONTAINER_DOI, _license_write(CC_BY)],
+            CONTAINER_DOI,
+        ),
+        # The container record was accepted, so it is sent again after the
+        # undo, to state the previous licence.
+        (
+            LATEST_RECORD,
+            {2},
+            [
+                _license_write(CC0),
+                SEND_CONTAINER_DOI,
+                SEND_VERSION_DOI,
+                _license_write(CC_BY),
+                SEND_CONTAINER_DOI,
+            ],
+            "version 3",
+        ),
+        # The dataset had no licence: the undo writes None, which clears it.
+        (
+            {**LATEST_RECORD, "license_url": None},
+            {2},
+            [
+                _license_write(CC0),
+                SEND_CONTAINER_DOI,
+                SEND_VERSION_DOI,
+                _license_write(None),
+                SEND_CONTAINER_DOI,
+            ],
+            "version 3",
+        ),
+    ],
+    ids=["container-refused", "version-refused", "no-previous-licence"],
+)
+def test_a_refused_doi_record_undoes_the_licence_change(
+    doi_records: SimpleNamespace,
+    caplog: pytest.LogCaptureFixture,
+    record: _Record,
+    refused: set[int],
+    calls: list[_Call],
+    failed_name: str,
+) -> None:
+    """The previous licence is written back before the accepted records are
+    sent again, so they are built from it. The log names the record DataCite
+    refused."""
+    doi_records.refused = refused
+    db = _FakeDB(records=[record])
+    with caplog.at_level(logging.INFO, logger=published_datasets.__name__):
+        with pytest.raises(ChangeUndoneError):
+            _change_license(db)
+    assert db.calls == [("licenses",), LATEST_LOOKUP, *calls]
+    assert caplog.record_tuples == _undo_lines(failed_name)
+
+
+@pytest.mark.parametrize(
+    "refused, undo_ok, calls, failed_name, message",
+    [
+        # DataCite refuses the version record, then the container record when
+        # it is sent again: that record keeps the new licence.
+        (
+            {2, 3},
+            True,
+            [
+                _license_write(CC0),
+                SEND_CONTAINER_DOI,
+                SEND_VERSION_DOI,
+                _license_write(CC_BY),
+                SEND_CONTAINER_DOI,
+            ],
+            "version 3",
+            f"The licence for {DATASET_UUID} was reverted, but DOI record {CONTAINER_DOI} still "
+            "states the new licence; they are now out of step.",
+        ),
+        # The database cannot write the previous licence back.
+        (
+            {1},
+            False,
+            [_license_write(CC0), SEND_CONTAINER_DOI, _license_write(CC_BY)],
+            CONTAINER_DOI,
+            f"Reverting the licence for {DATASET_UUID} ALSO failed; the licence and the DOI "
+            "records are now out of step.",
+        ),
+    ],
+    ids=["resend-refused", "undo-not-written"],
+)
+def test_a_failed_undo(
+    doi_records: SimpleNamespace,
+    caplog: pytest.LogCaptureFixture,
+    refused: set[int],
+    undo_ok: bool,
+    calls: list[_Call],
+    failed_name: str,
+    message: str,
+) -> None:
+    """The database and DataCite now state different licences. The audit
+    line and the error say which."""
+    doi_records.refused = refused
+    db = _FakeDB(records=[LATEST_RECORD], license_undo_ok=undo_ok)
+    with caplog.at_level(logging.INFO, logger=published_datasets.__name__):
+        with pytest.raises(UndoFailedError) as failure:
+            _change_license(db)
+    assert str(failure.value) == message
+    assert db.calls == [("licenses",), LATEST_LOOKUP, *calls]
+    assert caplog.record_tuples == [
+        _undo_lines(failed_name)[0],
+        (published_datasets.__name__, logging.INFO + 6, message),
+    ]
