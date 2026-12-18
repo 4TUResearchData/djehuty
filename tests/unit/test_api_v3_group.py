@@ -232,13 +232,11 @@ def test_reviews_forbidden_without_privileges():
 
 
 def test_submit_and_upload_share_one_process_lock_instance():
-    from djehuty.api.v3.datasets import files, publishing
+    from djehuty.api.v3.datasets import publishing
+    from djehuty.services import file_names
 
-    # Both modules bind a module-level Locks() at import. Because Locks is a
-    # singleton, they must be the very same object; a per-request Locks() would
-    # re-run __init__ and replace the held lock objects.
-    assert files._process_locks is publishing._process_locks
-    assert files._process_locks.locks is publishing._process_locks.locks
+    assert file_names._locks is publishing._process_locks
+    assert file_names._locks.locks is publishing._process_locks.locks
 
 
 # --- Git: upload-pack records a gitDownload event ----------------------------

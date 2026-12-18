@@ -20,6 +20,17 @@
 #wrapper #content #funding .funder_name { display: block; color: #999 }
 #wrapper #content #files .size  { display: inline-block; width:120px; font-size:12px; color: #999; text-align:right; margin-right:5px }
 #wrapper #content #files .md5   { font-size: 75%;  color: #333; font-family: monospace; margin: auto 1em auto 1em; }
+#wrapper #content #files li.file { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: 1em; padding: .1em 0 }
+#wrapper #content #files li.file:hover { background: #f5f5f5 }
+#wrapper #content #files > ul:has(> li.folder) > li.file,
+#wrapper #content #files li.folder > details > ul > li.file { padding-left: 1.1em }
+#wrapper #content #files .file-name .handle-icon { margin: 0 0 -0.2em .5em }
+#wrapper #content #files .file-name { min-width: 0; overflow-wrap: anywhere }
+#wrapper #content #files .file-details { margin-left: auto }
+#wrapper #content #files .file-details .md5 { white-space: nowrap }
+#wrapper #content #files li.folder > details > ul { margin-left: .3em; padding-left: .8em; border-left: 1px solid #ccc }
+#wrapper #content #files summary { cursor: pointer; padding: .1em 0; overflow-wrap: anywhere }
+#wrapper #content #files summary .count { font-size: 75%; color: #666 }
 #wrapper #content #metadata #left_column  { width: 65%; margin-bottom:10px }
 #wrapper #content #metadata #right_column { float: right; width: 33%; margin-bottom:10px }
 #wrapper #content .warning      { background-color: #ff0 }

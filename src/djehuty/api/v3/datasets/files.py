@@ -5,6 +5,7 @@ import logging
 import os
 
 from fastapi import APIRouter, Body, Depends, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from starlette.requests import ClientDisconnect
 
@@ -14,17 +15,13 @@ from djehuty.api.models.common import ErrorResponse
 from djehuty.api.permissions import enforce_collaborative_permissions
 from djehuty.api.v3._shared import _ok
 from djehuty.api.v3.datasets._shared import DatasetId, _resolve_dataset
+from djehuty.services import file_names
 from djehuty.utils.rdf import uuid_to_uri
 from djehuty.web import formatter
 from djehuty.web.config import config
-from djehuty.web.locks import Locks
 
 router = APIRouter(tags=["V3 / Datasets / Files"])
 logger = logging.getLogger(__name__)
-
-# One process-wide instance, as legacy creates at server init. Instantiating
-# Locks() per request would re-run its __init__ and replace held locks.
-_process_locks = Locks()
 
 _IMAGE_FILE_EXAMPLE = {
     "id": None,
@@ -182,6 +179,25 @@ class _MultipartStreamReader:
     description=(
         "Stream-upload a single file into a draft dataset.\n\n"
         "Request body must be ``multipart/form-data`` with one file part.\n\n"
+        "The file's name comes from the ``filename`` of the file part. It may "
+        "include folders, separated by ``/``, such as "
+        "``raw/microscopy/image1.tif``. A Windows path with ``\\`` works too: "
+        "``raw\\microscopy\\image1.tif`` is stored as "
+        "``raw/microscopy/image1.tif``. Each folder and file name can be up to "
+        "255 characters long, and the whole name, folders included, up to 1024. "
+        "djehuty removes empty and ``.`` folders, so ``/raw//./image1.tif`` is "
+        "stored as ``raw/image1.tif``.\n\n"
+        "The upload is refused with ``InvalidFileName`` when the name:\n"
+        "- is missing or empty\n"
+        "- ends with a folder instead of a file, such as ``raw/``\n"
+        "- has ``..`` as a folder or file name, such as ``../image1.tif``\n"
+        "- contains control characters, such as a line break or a tab\n"
+        "- has a folder or file name longer than 255 characters\n"
+        "- is longer than 1024 characters, folders included\n\n"
+        "The upload is refused with ``FileNameConflict`` when a file and a "
+        "folder in the dataset would have the same name. For example, a file "
+        "called ``raw`` and a file called ``raw/image1.tif`` cannot both "
+        "exist, because ``raw`` would be both a file and a folder.\n\n"
         "Query parameters:\n"
         "- ``strict_check=1`` — reject empty files, duplicate MD5s, and "
         "MD5 mismatches; the ``md5`` parameter becomes required.\n"
@@ -189,7 +205,8 @@ class _MultipartStreamReader:
         "when ``strict_check=1``).\n\n"
         "Responses:\n"
         '- ``200`` — file accepted, ``{"location": "<base>/v3/file/<uuid>"}``\n'
-        "- ``400`` — empty file, malformed body, or MD5 mismatch\n"
+        "- ``400`` — empty file, malformed body, MD5 mismatch, or a file "
+        "name that is refused (see above)\n"
         "- ``403`` — account has no quota or no permission to edit dataset\n"
         "- ``409`` — duplicate file (only when ``strict_check=1``)\n"
         "- ``413`` — file exceeds remaining quota\n"
@@ -208,7 +225,6 @@ async def upload_file(
     token: str | None = Depends(get_token),
 ):
     from djehuty.web import validator
-    from djehuty.web.locks import LockTypes
 
     account_uuid = account["uuid"]
     args = request.query_params
@@ -317,14 +333,6 @@ async def upload_file(
         logger.error("File upload failed due to missing Content-Disposition.")
         raise InvalidInputError("Expected Content-Disposition: form-data", "MalformedRequest")
 
-    filename = None
-    try:
-        filename = part_headers.split("filename=")[1].split(";")[0].split("\r\n")[0]
-        if filename[0] == '"' and filename[-1] == '"':
-            filename = filename[1:-1]
-    except IndexError:
-        pass
-
     headers_len = len(part_headers.encode("utf-8"))
     computed_file_size = bytes_to_read - read_ahead_bytes - headers_len - len(expected_end)
     bytes_to_read = bytes_to_read - read_ahead_bytes - headers_len
@@ -332,21 +340,21 @@ async def upload_file(
 
     # Insert file metadata first so the file_uuid is available for the
     # destination filename. ``upload_url`` is stored verbatim for parity with
-    # the legacy implementation. Guarded by the FILE_LIST lock so concurrent
-    # uploads to the same dataset do not race on the file list update.
-    _process_locks.lock(LockTypes.FILE_LIST)
     try:
-        file_uuid = db.insert_file(
-            name=filename,
+        filename = file_names.normalize(file_names.name_from_headers(part_headers))
+        file_uuid = await run_in_threadpool(
+            file_names.add_file,
+            db,
+            dataset["uri"],
+            account_uuid,
+            filename,
             size=computed_file_size,
             is_link_only=0,
             upload_url=f"/article/{dataset_id}/upload",
             upload_token=token,
-            dataset_uri=dataset["uri"],
-            account_uuid=account_uuid,
         )
-    finally:
-        _process_locks.unlock(LockTypes.FILE_LIST)
+    except file_names.InvalidFileNameError as error:
+        raise InvalidInputError(str(error), error.code) from error
 
     output_filename = os.path.join(config.storage, f"{dataset_id}_{file_uuid}")
     part_filename = f"{output_filename}.part"
