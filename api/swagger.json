@@ -3399,6 +3399,7 @@
           "V2 / Account / Articles / Files"
         ],
         "summary": "Register a file or link",
+        "description": "Record a file or a link in a draft article (dataset). This only records the file's details: it does not upload the file's content.\n\nTo record a file, send:\n- ``name``: the file's name (required)\n- ``size``: the file's size in bytes (required)\n- ``md5``: the file's MD5 checksum (optional). djehuty also calculates its own checksum from the file's content.\n\nTo record a link instead, send only ``link``: the web address of the file.\n\nThe response gives the address of the new record in ``location``.\n\nThe ``name`` may include folders, separated by ``/``, such as ``raw/microscopy/image1.tif``. A Windows path with ``\\`` works too: ``raw\\microscopy\\image1.tif`` is stored as ``raw/microscopy/image1.tif``. Each folder and file name can be up to 255 characters long, and the whole name, folders included, up to 1024. djehuty removes empty and ``.`` folders, so ``/raw//./image1.tif`` is stored as ``raw/image1.tif``.\n\nThe request is refused with ``InvalidFileName`` when the name:\n- is empty\n- ends with a folder instead of a file, such as ``raw/``\n- has ``..`` as a folder or file name, such as ``../image1.tif``\n- contains control characters, such as a line break or a tab\n- has a folder or file name longer than 255 characters\n- is longer than 1024 characters, folders included\n\nA name sent with more than 4096 characters is refused with ``ValueTooLong`` instead.\n\nThe request is refused with ``FileNameConflict`` when a file and a folder in the dataset would have the same name. For example, a file called ``raw`` and a file called ``raw/image1.tif`` cannot both exist, because ``raw`` would be both a file and a folder.",
         "operationId": "create_article_file_v2_account_articles__dataset_id__files_post",
         "security": [
           {
@@ -7202,7 +7203,7 @@
           "V3 / Datasets / Files"
         ],
         "summary": "Upload a file to a dataset",
-        "description": "Stream-upload a single file into a draft dataset.\n\nRequest body must be ``multipart/form-data`` with one file part.\n\nQuery parameters:\n- ``strict_check=1`` \u2014 reject empty files, duplicate MD5s, and MD5 mismatches; the ``md5`` parameter becomes required.\n- ``md5`` \u2014 32-character hex MD5 of the file's contents (required when ``strict_check=1``).\n\nResponses:\n- ``200`` \u2014 file accepted, ``{\"location\": \"<base>/v3/file/<uuid>\"}``\n- ``400`` \u2014 empty file, malformed body, or MD5 mismatch\n- ``403`` \u2014 account has no quota or no permission to edit dataset\n- ``409`` \u2014 duplicate file (only when ``strict_check=1``)\n- ``413`` \u2014 file exceeds remaining quota\n- ``415`` \u2014 not multipart/form-data",
+        "description": "Stream-upload a single file into a draft dataset.\n\nRequest body must be ``multipart/form-data`` with one file part.\n\nThe file's name comes from the ``filename`` of the file part. It may include folders, separated by ``/``, such as ``raw/microscopy/image1.tif``. A Windows path with ``\\`` works too: ``raw\\microscopy\\image1.tif`` is stored as ``raw/microscopy/image1.tif``. Each folder and file name can be up to 255 characters long, and the whole name, folders included, up to 1024. djehuty removes empty and ``.`` folders, so ``/raw//./image1.tif`` is stored as ``raw/image1.tif``.\n\nThe upload is refused with ``InvalidFileName`` when the name:\n- is missing or empty\n- ends with a folder instead of a file, such as ``raw/``\n- has ``..`` as a folder or file name, such as ``../image1.tif``\n- contains control characters, such as a line break or a tab\n- has a folder or file name longer than 255 characters\n- is longer than 1024 characters, folders included\n\nThe upload is refused with ``FileNameConflict`` when a file and a folder in the dataset would have the same name. For example, a file called ``raw`` and a file called ``raw/image1.tif`` cannot both exist, because ``raw`` would be both a file and a folder.\n\nQuery parameters:\n- ``strict_check=1`` \u2014 reject empty files, duplicate MD5s, and MD5 mismatches; the ``md5`` parameter becomes required.\n- ``md5`` \u2014 32-character hex MD5 of the file's contents (required when ``strict_check=1``).\n\nResponses:\n- ``200`` \u2014 file accepted, ``{\"location\": \"<base>/v3/file/<uuid>\"}``\n- ``400`` \u2014 empty file, malformed body, MD5 mismatch, or a file name that is refused (see above)\n- ``403`` \u2014 account has no quota or no permission to edit dataset\n- ``409`` \u2014 duplicate file (only when ``strict_check=1``)\n- ``413`` \u2014 file exceeds remaining quota\n- ``415`` \u2014 not multipart/form-data",
         "operationId": "upload_file_v3_datasets__dataset_id__upload_post",
         "security": [
           {
@@ -13296,7 +13297,7 @@
           "V3 / SSI"
         ],
         "summary": "Receive dataset from SSI",
-        "operationId": "receive_from_ssi_v3_receive_from_ssi_get",
+        "operationId": "receive_from_ssi_v3_receive_from_ssi_post",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -13316,7 +13317,7 @@
           "V3 / SSI"
         ],
         "summary": "Receive dataset from SSI",
-        "operationId": "receive_from_ssi_v3_receive_from_ssi_get",
+        "operationId": "receive_from_ssi_v3_receive_from_ssi_post",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -13336,7 +13337,7 @@
           "V3 / SSI"
         ],
         "summary": "Receive dataset from SSI",
-        "operationId": "receive_from_ssi_v3_receive_from_ssi_get",
+        "operationId": "receive_from_ssi_v3_receive_from_ssi_post",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -13356,7 +13357,7 @@
           "V3 / SSI"
         ],
         "summary": "Receive dataset from SSI",
-        "operationId": "receive_from_ssi_v3_receive_from_ssi_get",
+        "operationId": "receive_from_ssi_v3_receive_from_ssi_post",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -14363,7 +14364,7 @@
         ],
         "summary": "Search accounts",
         "description": "Search for user accounts (autocomplete for adding collaborators).",
-        "operationId": "search_accounts_v3_accounts_search_get",
+        "operationId": "search_accounts_v3_accounts_search_post",
         "responses": {
           "200": {
             "description": "Matching accounts",
@@ -14416,7 +14417,7 @@
         ],
         "summary": "Search accounts",
         "description": "Search for user accounts (autocomplete for adding collaborators).",
-        "operationId": "search_accounts_v3_accounts_search_get",
+        "operationId": "search_accounts_v3_accounts_search_post",
         "responses": {
           "200": {
             "description": "Matching accounts",

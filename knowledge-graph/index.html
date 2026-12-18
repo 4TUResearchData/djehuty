@@ -1229,6 +1229,11 @@ no access to drafts they did not create.</p>
 stored in the knowledge graph while the file contents are stored on a
 filesystem. The location of the file data is tracked via the
 <code>djht:filesystem_location</code> property.</p>
+<p>A file's folders are part of its <code>djht:name</code>, separated by <code>/</code>, such as
+<code>raw/microscopy/image1.tif</code>. There is no separate record for a folder. When a
+file is added, djehuty also reads <code>\</code> as a folder separator, so a Windows
+path such as <code>raw\microscopy\image1.tif</code> is stored as
+<code>raw/microscopy/image1.tif</code>.</p>
 <p><img alt="" src="../figures/file.svg" /></p>
 <p><em>Figure: The RDF pattern for a <code>djht:File</code>.</em></p>
 <h2 id="private-links">Private links</h2>
