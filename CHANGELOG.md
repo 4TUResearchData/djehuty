@@ -5,6 +5,37 @@ appear first; this file is the source of truth for release notes.
 
 Commit links point to <https://github.com/4TUResearchData/djehuty>.
 
+## [v26.10]
+
+This release consists of 14 commits made by 4 authors.
+
+The main change is that deposits now keep their folder structure. The release
+also shows all keywords in the edit forms and collapses long keyword lists on
+the landing page, sends the ORCID iD when adding an author in the collection
+editor, removes an outdated install step from the contributing guide, adds new
+contributors to the contributor list, and updates dependencies.
+
+### New features
+
+- Keep the folder structure of a deposit: a whole folder can be uploaded from the edit page, the dataset page shows the files in their folders, and "download all files" keeps the folders in the ZIP. ([39d2bc5](https://github.com/4TUResearchData/djehuty/commit/39d2bc56))
+
+### Documentation
+
+- Remove the outdated `pip install .` step from the contributing guide. ([260f5da](https://github.com/4TUResearchData/djehuty/commit/260f5da0))
+- Add new contributors to the contributor list. ([82dda86](https://github.com/4TUResearchData/djehuty/commit/82dda86b), [6723bff](https://github.com/4TUResearchData/djehuty/commit/6723bffc), [0fb29e1](https://github.com/4TUResearchData/djehuty/commit/0fb29e10))
+
+### Bugfixes
+
+- Show all keywords in the dataset and collection edit forms instead of the first ten, and collapse long keyword lists on the landing page behind a "+N more" toggle. ([50253c2](https://github.com/4TUResearchData/djehuty/commit/50253c21))
+- Send the ORCID iD when adding a new author in the collection editor. ([8eda8c0](https://github.com/4TUResearchData/djehuty/commit/8eda8c0a))
+
+### Incremental improvements
+
+- Update the Python dependencies. ([49668c4](https://github.com/4TUResearchData/djehuty/commit/49668c41), [838b072](https://github.com/4TUResearchData/djehuty/commit/838b0724), [aba7ae4](https://github.com/4TUResearchData/djehuty/commit/aba7ae44), [f88fa81](https://github.com/4TUResearchData/djehuty/commit/f88fa81f), [20bf8b3](https://github.com/4TUResearchData/djehuty/commit/20bf8b3a))
+- Update GitHub Actions. ([59fd826](https://github.com/4TUResearchData/djehuty/commit/59fd826c))
+- Update the Python base image used for the Docker image. ([212ae6d](https://github.com/4TUResearchData/djehuty/commit/212ae6d7))
+
+
 ## [v26.9.2]
 
 This release consists of 23 commits made by 4 authors.
