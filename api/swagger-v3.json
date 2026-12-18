@@ -900,6 +900,23 @@
               "title": "Dataset Id"
             },
             "description": "The dataset \u2014 its version-independent container UUID, or a numeric legacy id; both resolve to the same dataset."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
           }
         ],
         "responses": {
@@ -2546,6 +2563,23 @@
             "schema": {
               "type": "string",
               "title": "Collection Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
             }
           }
         ],
@@ -7278,7 +7312,7 @@
           "V3 / SSI"
         ],
         "summary": "Receive dataset from SSI",
-        "operationId": "receive_from_ssi_v3_receive_from_ssi_post",
+        "operationId": "receive_from_ssi_v3_receive_from_ssi_put",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -7298,7 +7332,7 @@
           "V3 / SSI"
         ],
         "summary": "Receive dataset from SSI",
-        "operationId": "receive_from_ssi_v3_receive_from_ssi_post",
+        "operationId": "receive_from_ssi_v3_receive_from_ssi_put",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -7318,7 +7352,7 @@
           "V3 / SSI"
         ],
         "summary": "Receive dataset from SSI",
-        "operationId": "receive_from_ssi_v3_receive_from_ssi_post",
+        "operationId": "receive_from_ssi_v3_receive_from_ssi_put",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -7338,7 +7372,7 @@
           "V3 / SSI"
         ],
         "summary": "Receive dataset from SSI",
-        "operationId": "receive_from_ssi_v3_receive_from_ssi_post",
+        "operationId": "receive_from_ssi_v3_receive_from_ssi_put",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -8345,7 +8379,7 @@
         ],
         "summary": "Search accounts",
         "description": "Search for user accounts (autocomplete for adding collaborators).",
-        "operationId": "search_accounts_v3_accounts_search_post",
+        "operationId": "search_accounts_v3_accounts_search_get",
         "responses": {
           "200": {
             "description": "Matching accounts",
@@ -8398,7 +8432,7 @@
         ],
         "summary": "Search accounts",
         "description": "Search for user accounts (autocomplete for adding collaborators).",
-        "operationId": "search_accounts_v3_accounts_search_post",
+        "operationId": "search_accounts_v3_accounts_search_get",
         "responses": {
           "200": {
             "description": "Matching accounts",
