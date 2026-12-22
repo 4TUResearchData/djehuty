@@ -205,6 +205,7 @@ def remove_files(
     audit(message, _log)
     raise PartialRemovalError(message)
 
+
 _DoiTarget = tuple[int | None, str | None]
 
 

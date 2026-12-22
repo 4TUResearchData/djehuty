@@ -274,9 +274,10 @@ The log also shows which logger wrote each line: `djehuty.web.wsgi` in
 legacy, and `djehuty.views.admin` in the port (`djehuty.views.rendering` for
 the `error_500` lines, `djehuty.dispatch` for the access line,
 `djehuty.services.quotas` for the quota e-mail line,
-`djehuty.services.account_merge` for the merge lines and
+`djehuty.services.account_merge` for the merge lines,
 `djehuty.services.published_datasets` for the lines of a licence undo and of a
-partial file removal).
+partial file removal, and `djehuty.services.doi_repair` for the lines of the
+DOI repair).
 
 ## Legacy behaviour that is easy to get wrong
 

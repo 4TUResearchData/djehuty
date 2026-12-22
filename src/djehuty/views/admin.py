@@ -28,7 +28,7 @@ from werkzeug.routing import Map, RequestRedirect
 from werkzeug.sansio.utils import get_host
 
 from djehuty.api.dependencies import get_db
-from djehuty.services import account_merge, datacite, published_datasets, quotas
+from djehuty.services import account_merge, doi_repair, published_datasets, quotas
 from djehuty.utils.convenience import html_to_plaintext, value_or_none
 from djehuty.utils.rdf import uuid_to_uri
 from djehuty.views.dependencies import require_accepts, require_method, require_privilege
@@ -524,36 +524,10 @@ def admin_clear_cache(db: SparqlInterface = Depends(get_db)) -> Response:
 )
 def admin_repair_doi_registrations(db: SparqlInterface = Depends(get_db)) -> Response:
     """Implements /admin/maintenance/repair-doi-registrations."""
-    items = db.missing_dois()
-    if not items:
-        return respond_204()
-
-    _log.info("Repairing %s missing DOI registrations.", len(items))
-    error_count = 0
-    for item in items:
-        if not datacite.update_item_doi(
-            db,
-            item["container_uuid"],
-            item_type=item["item_type"],
-            version=item["version"],
-            from_draft=False,
-        ):
-            error_count += 1
-            _log.error("Registering DOI for publication of %s failed.", item["container_uuid"])
-            continue
-
-        # Legacy leaves out the container DOI here, so this DOI can differ
-        # from the one just sent to DataCite. Kept as it is.
-        doi = datacite.standard_doi(item["container_uuid"], version=item["version"])
-        if not db.update_doi_after_publishing(item["uuid"], item["item_type"], doi):
-            _log.error("Updating the DOI '%s' in the database failed for %s.", doi, item["uuid"])
-        db.cache.invalidate_by_prefix(f"{item['item_type']}s_{item['uuid']}")
-
-    if error_count > 0:
+    try:
+        doi_repair.repair_missing_dois(db)
+    except doi_repair.RepairIncompleteError:
         return error_500()
-
-    db.cache.invalidate_by_prefix("datasets")
-    db.cache.invalidate_by_prefix("collections")
     return respond_204()
 
 

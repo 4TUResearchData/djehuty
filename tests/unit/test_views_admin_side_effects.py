@@ -434,6 +434,7 @@ _ADMIN_LOGGERS = (
     "djehuty.services.quotas",
     "djehuty.services.account_merge",
     "djehuty.services.published_datasets",
+    "djehuty.services.doi_repair",
 )
 
 
@@ -650,6 +651,9 @@ def test_every_item_is_repaired(
         ("cache.invalidate_by_prefix", "collections"),
     ]
     assert _log_lines(caplog) == [("INFO", "Repairing 2 missing DOI registrations.")]
+    assert [r.name for r in caplog.records if r.name.startswith(_ADMIN_LOGGERS)] == [
+        "djehuty.services.doi_repair"
+    ]
 
 
 def test_an_item_datacite_refuses_is_skipped(
