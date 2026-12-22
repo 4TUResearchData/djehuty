@@ -435,6 +435,7 @@ _ADMIN_LOGGERS = (
     "djehuty.services.account_merge",
     "djehuty.services.published_datasets",
     "djehuty.services.doi_repair",
+    "djehuty.services.reports",
 )
 
 
@@ -457,6 +458,9 @@ def test_an_unknown_report_format_is_logged(caplog: pytest.LogCaptureFixture) ->
     response = _get(db, "/admin/reports/restricted_datasets?export=1&format=xml")
     assert response.status_code == 400
     assert _log_lines(caplog) == [("ERROR", "Unknown report format 'xml'.")]
+    assert [r.name for r in caplog.records if r.levelname == "ERROR"] == [
+        "djehuty.services.reports"
+    ]
 
 
 # ---------------------------------------------------------------------------

@@ -11,13 +11,11 @@ docs/http-migration-admin-side-effects.md. These routes are kept out of the
 OpenAPI schema.
 """
 
-import csv
 import json
 import logging
 import re
 from collections.abc import Callable
 from datetime import datetime, timedelta
-from io import StringIO
 from typing import Any, cast
 from urllib.parse import quote
 
@@ -28,7 +26,7 @@ from werkzeug.routing import Map, RequestRedirect
 from werkzeug.sansio.utils import get_host
 
 from djehuty.api.dependencies import get_db
-from djehuty.services import account_merge, doi_repair, published_datasets, quotas
+from djehuty.services import account_merge, doi_repair, published_datasets, quotas, reports
 from djehuty.utils.convenience import html_to_plaintext, value_or_none
 from djehuty.utils.rdf import uuid_to_uri
 from djehuty.views.dependencies import require_accepts, require_method, require_privilege
@@ -68,36 +66,16 @@ def _export_report_in_format(
     report_data: list[Any],
     report_format: str,
 ) -> Response:
-    """Port of legacy ``__export_report_in_format``."""
-    if not report_data:
-        return error_400(request, db, "Report data is empty", 400)
+    """Port of legacy ``__export_report_in_format``: the exported report as an answer."""
+    try:
+        report = reports.export_report(report_name, report_data, report_format)
+    except reports.ReportRefusedError as refusal:
+        return error_400(request, db, str(refusal), 400)
 
-    if report_format == "csv":
-        if isinstance(report_data, list) and isinstance(report_data[0], dict):
-            # The rows can have different keys, so collect all of them.
-            keys = set()
-            for row in report_data:
-                keys.update(row.keys())
-            fieldnames = sorted(keys)
-        else:
-            return error_400(request, db, "Report data's format is unknown", 400)
-
-        inmemory_file = StringIO()
-        writer = csv.DictWriter(inmemory_file, fieldnames=fieldnames)
-        writer.writeheader()
-        for row in report_data:
-            writer.writerow(row)
-
-        report_name = f"{datetime.now().strftime('%Y%m%d%H%M%S')}-{report_name}"
-        output = legacy_response(inmemory_file.getvalue(), media_type="text/csv")
-        output.headers["Content-disposition"] = f"attachment; filename={report_name}.csv"
-        return output
-
-    if report_format == "json":
-        return legacy_response(json.dumps(report_data))
-
-    _log.error("Unknown report format '%s'.", report_format)
-    return error_400(request, db, "Unknown report format.", 400)
+    output = legacy_response(report.content, media_type=report.media_type)
+    if report.file_name is not None:
+        output.headers["Content-disposition"] = f"attachment; filename={report.file_name}"
+    return output
 
 
 # ---------------------------------------------------------------------------

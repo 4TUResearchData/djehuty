@@ -276,8 +276,9 @@ the `error_500` lines, `djehuty.dispatch` for the access line,
 `djehuty.services.quotas` for the quota e-mail line,
 `djehuty.services.account_merge` for the merge lines,
 `djehuty.services.published_datasets` for the lines of a licence undo and of a
-partial file removal, and `djehuty.services.doi_repair` for the lines of the
-DOI repair).
+partial file removal, `djehuty.services.doi_repair` for the lines of the DOI
+repair and `djehuty.services.reports` for the line about an unknown report
+format).
 
 ## Legacy behaviour that is easy to get wrong
 
