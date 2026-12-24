@@ -854,3 +854,205 @@ def test_a_failed_undo(
         _undo_lines(failed_name)[0],
         (published_datasets.__name__, logging.INFO + 6, message),
     ]
+
+
+# ---------------------------------------------------------------------------
+# Lookups
+# ---------------------------------------------------------------------------
+
+VERSION_1 = DATASET_UUID
+VERSION_2 = "88888888-8888-4888-8888-888888888882"
+VERSION_3 = "88888888-8888-4888-8888-888888888883"
+OTHER_CONTAINER = "66666666-6666-4666-8666-666666666666"
+
+
+class _LookupDB:
+    """Gives VERSIONS for CONTAINER_UUID only, and records and files by dataset
+    UUID. A version that is not in FILES gives None, as an unreadable one."""
+
+    def __init__(
+        self,
+        found: Sequence[_Record] = (),
+        versions: Sequence[_Record] | None = (),
+        records: dict[str, _Record] | None = None,
+        files: dict[str, list[_Record]] | None = None,
+    ) -> None:
+        self.found = found
+        self.versions = versions
+        self.records = records or {}
+        self.files = files or {}
+        self.queries: list[dict[str, Any]] = []
+        self.containers: list[str] = []
+
+    def datasets(self, **kwargs: Any) -> list[_Record]:
+        self.queries.append(kwargs)
+        if "dataset_uuid" in kwargs:
+            record = self.records.get(kwargs["dataset_uuid"])
+            return [] if record is None else [record]
+        return list(self.found)
+
+    def dataset_versions(self, container_uri: str) -> list[_Record] | None:
+        self.containers.append(container_uri)
+        if container_uri != f"container:{CONTAINER_UUID}" or self.versions is None:
+            return None
+        return list(self.versions)
+
+    def dataset_files(
+        self, dataset_uri: str, private_view: bool = False, limit: int | None = 10
+    ) -> list[_Record] | None:
+        assert private_view and limit is None
+        return self.files.get(dataset_uri.removeprefix("dataset:"))
+
+
+@pytest.mark.parametrize(
+    "search_for, terms, raw",
+    [
+        ("Café data", ["Café", "data"], "Café data"),
+        ('"exact phrase" title', ["exact phrase", "title"], '"exact phrase" title'),
+        ('an "unclosed phrase', ["an", "unclosed", "phrase"], 'an "unclosed phrase'),
+        ("(in brackets)", ["(in", "brackets)"], "(in brackets)"),
+        ("<strong>bold</strong>", ["<strong>bold</strong>"], "bold"),
+        ("   ", [], "   "),
+        ("", [], None),
+    ],
+    ids=["words", "phrase", "unclosed-phrase", "brackets", "html", "spaces", "empty"],
+)
+def test_the_search_terms(search_for: str, terms: list[str], raw: str | None) -> None:
+    """The latest published versions, at most 50, with every term in the title."""
+    db = _LookupDB()
+    assert published_datasets.search_datasets(cast(SparqlInterface, db), search_for) == []
+    [query] = db.queries
+    assert query["search_for"] == {"operator": "AND", "search_for": terms, "scope": ["title"]}
+    assert query["search_for_raw"] == raw
+    assert (query["is_latest"], query["is_published"], query["limit"]) == (True, True, 50)
+
+
+def test_a_search_without_text_finds_any_dataset() -> None:
+    db = _LookupDB()
+    published_datasets.search_datasets(cast(SparqlInterface, db), None)
+    assert (db.queries[0]["search_for"], db.queries[0]["search_for_raw"]) == (None, None)
+
+
+def test_what_the_search_gives() -> None:
+    """Each dataset with its number of versions: None when the versions cannot
+    be read, or when it has no container. A field it does not have is None."""
+    found = [
+        {"uuid": VERSION_2, "container_uuid": CONTAINER_UUID, "title": "Found", "secret": "x"},
+        {"uuid": "lost", "container_uuid": OTHER_CONTAINER},
+        {"uuid": "orphan"},
+    ]
+    db = _LookupDB(found=found, versions=[{"uuid": VERSION_2}, {"uuid": VERSION_1}])
+    rows = published_datasets.search_datasets(cast(SparqlInterface, db), "found")
+    assert [(row["uuid"], row["version_count"]) for row in rows] == [
+        (VERSION_2, 2),
+        ("lost", None),
+        ("orphan", None),
+    ]
+    # Without a container there is nothing to look up.
+    assert db.containers == [f"container:{CONTAINER_UUID}", f"container:{OTHER_CONTAINER}"]
+    assert (rows[0]["title"], rows[0]["license_url"]) == ("Found", None)
+    assert "secret" not in rows[0]
+
+
+def test_the_versions_with_their_files() -> None:
+    """Only the highest number is the latest, whatever the order. A version
+    without a record, without a number or with unreadable files still shows."""
+    db = _LookupDB(
+        versions=[
+            {"uuid": VERSION_1, "version": 1, "posted_date": "2021-01-01"},
+            {"uuid": VERSION_3, "version": 3},
+            {"uuid": VERSION_2},
+        ],
+        records={VERSION_1: {"doi": DOI, "title": "First", "account_uuid": OWNER_UUID}},
+        files={VERSION_1: [FILE_A, FILE_B], VERSION_3: []},
+    )
+    rows = published_datasets.versions_with_files(cast(SparqlInterface, db), CONTAINER_UUID)
+    assert rows[0] == {
+        "dataset_uuid": VERSION_1,
+        "version": 1,
+        "posted_date": "2021-01-01",
+        "doi": DOI,
+        "title": "First",
+        "account_uuid": OWNER_UUID,
+        "file_count": 2,
+        "is_latest": False,
+    }
+    assert [(r["version"], r["doi"], r["file_count"], r["is_latest"]) for r in rows[1:]] == [
+        (3, None, 0, True),
+        (None, None, 0, False),
+    ]
+    # Not from the cache: the DOI is what the administrator confirms.
+    assert all(query["use_cache"] is False for query in db.queries)
+
+
+def test_the_files_of_a_version() -> None:
+    """A file that other versions have too lists them in order. A file that is
+    only in another version is left out."""
+    only_in_3 = {"uuid": "cccccccc-cccc-4ccc-8ccc-cccccccccccc", "name": "c.csv"}
+    db = _LookupDB(
+        versions=[
+            {"uuid": VERSION_3, "version": 3},
+            {"uuid": VERSION_2, "version": 2},
+            {"uuid": VERSION_1, "version": 1},
+        ],
+        files={VERSION_1: [FILE_A], VERSION_2: [FILE_A, FILE_B], VERSION_3: [FILE_A, only_in_3]},
+    )
+    rows = published_datasets.files_of_version(
+        cast(SparqlInterface, db), container_uuid=CONTAINER_UUID, dataset_uuid=VERSION_2
+    )
+    assert [(row["uuid"], row["also_in_versions"]) for row in rows] == [
+        (FILE_A["uuid"], [1, 3]),
+        (FILE_B["uuid"], []),
+    ]
+    assert (rows[0]["name"], rows[0]["size"]) == ("a.csv", None)
+
+
+@pytest.mark.parametrize("versions", [[], None], ids=["no-versions", "versions-unknown"])
+def test_lookups_in_a_container_without_versions(versions: list[_Record] | None) -> None:
+    db = cast(SparqlInterface, _LookupDB(versions=versions))
+    assert published_datasets.versions_with_files(db, CONTAINER_UUID) == []
+    assert (
+        published_datasets.files_of_version(
+            db, container_uuid=CONTAINER_UUID, dataset_uuid=VERSION_1
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    "container_uuid, message, code",
+    [
+        (None, "Missing container_uuid.", "MissingRequiredField"),
+        ("x", "Invalid container_uuid.", "InvalidUuid"),
+    ],
+    ids=["no-container", "invalid-container"],
+)
+def test_the_versions_lookup_is_refused(
+    container_uuid: str | None, message: str, code: str
+) -> None:
+    with pytest.raises(ChangeRefusedError) as refusal:
+        published_datasets.versions_with_files(cast(SparqlInterface, _LookupDB()), container_uuid)
+    assert (str(refusal.value), refusal.value.code) == (message, code)
+
+
+@pytest.mark.parametrize(
+    "container_uuid, dataset_uuid, message, code",
+    [
+        ("x", None, "Missing container_uuid or dataset_uuid.", "MissingRequiredField"),
+        (None, VERSION_1, "Missing container_uuid or dataset_uuid.", "MissingRequiredField"),
+        ("x", "x", "Invalid container_uuid.", "InvalidUuid"),
+        (CONTAINER_UUID, "x", "Invalid dataset_uuid.", "InvalidUuid"),
+    ],
+    ids=["no-dataset", "no-container", "invalid-both", "invalid-dataset"],
+)
+def test_the_files_lookup_is_refused(
+    container_uuid: str | None, dataset_uuid: str | None, message: str, code: str
+) -> None:
+    """A missing value first, then the container, then the dataset."""
+    with pytest.raises(ChangeRefusedError) as refusal:
+        published_datasets.files_of_version(
+            cast(SparqlInterface, _LookupDB()),
+            container_uuid=container_uuid,
+            dataset_uuid=dataset_uuid,
+        )
+    assert (str(refusal.value), refusal.value.code) == (message, code)

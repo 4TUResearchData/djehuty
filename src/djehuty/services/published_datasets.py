@@ -1,4 +1,4 @@
-"""Changing published datasets, ported from legacy wsgi.py.
+"""Finding and changing published datasets, ported from legacy wsgi.py.
 
 The caller checks the privilege and reads the request body. It turns
 ``ChangeRefusedError`` into a 400 with its code, ``DatasetNotFoundError`` into a
@@ -6,10 +6,11 @@ The caller checks the privilege and reads the request body. It turns
 """
 
 import logging
-from typing import NoReturn
+import re
+from typing import Any, NoReturn
 
 from djehuty.services import datacite
-from djehuty.utils.convenience import audit, value_or_none
+from djehuty.utils.convenience import audit, html_to_plaintext, value_or_none
 from djehuty.utils.rdf import uuid_to_uri
 from djehuty.web import validator
 from djehuty.web.config import config
@@ -19,7 +20,7 @@ _log = logging.getLogger(__name__)
 
 
 class ChangeRefusedError(ValueError):
-    """Raised when the change cannot go ahead. The message says why."""
+    """Raised when a change or a lookup cannot go ahead. The message says why."""
 
     def __init__(self, message: str, code: str) -> None:
         super().__init__(message, code)
@@ -382,3 +383,140 @@ def change_license(
                 sent,
                 first_failed,
             )
+
+
+def search_datasets(db: SparqlInterface, search_for: str | None) -> list[dict[str, Any]]:
+    """The latest published version of each dataset whose title matches, at most 50.
+
+    SEARCH_FOR is split into words and "quoted phrases", which must all be in
+    the title. None finds any dataset.
+    """
+    search_query = None
+    if search_for is not None:
+        # Split on spaces, but keep a "quoted phrase" together, without the
+        # quotes. Brackets do not group words: the first part of the pattern
+        # already takes the "(", so the last part never matches, as in legacy.
+        search_terms = re.findall(r'[^" ]+|"[^"]+"|\([^)]+\)', search_for)
+        search_query = {
+            "operator": "AND",
+            "search_for": [term.strip('"') for term in search_terms],
+            "scope": ["title"],
+        }
+    records = db.datasets(
+        search_for=search_query,
+        search_for_raw=html_to_plaintext(search_for) if search_for else None,
+        is_latest=True,
+        is_published=True,
+        limit=50,
+    )
+
+    output = []
+    for dataset in records:
+        container_uuid = dataset.get("container_uuid")
+        version_count = None
+        if container_uuid is not None:
+            versions = db.dataset_versions(container_uri=uuid_to_uri(container_uuid, "container"))
+            version_count = len(versions) if versions is not None else None
+        output.append(
+            {
+                "uuid": dataset.get("uuid"),
+                "container_uuid": container_uuid,
+                "account_uuid": dataset.get("account_uuid"),
+                "title": dataset.get("title"),
+                "doi": dataset.get("doi"),
+                "version": dataset.get("version"),
+                "published_date": dataset.get("published_date"),
+                "version_count": version_count,
+                "is_embargoed": dataset.get("is_embargoed"),
+                "embargo_until_date": dataset.get("embargo_until_date"),
+                "embargo_type": dataset.get("embargo_type"),
+                "embargo_title": dataset.get("embargo_title"),
+                "embargo_reason": dataset.get("embargo_reason"),
+                "license_url": dataset.get("license_url"),
+                "license_name": dataset.get("license_name"),
+            }
+        )
+    return output
+
+
+def versions_with_files(db: SparqlInterface, container_uuid: str | None) -> list[dict[str, Any]]:
+    """The published versions of CONTAINER_UUID, each with its DOI and number of files.
+
+    Raises ChangeRefusedError for a missing or an invalid UUID.
+    """
+    if container_uuid is None:
+        raise ChangeRefusedError("Missing container_uuid.", "MissingRequiredField")
+    if not validator.is_valid_uuid(container_uuid):
+        raise ChangeRefusedError("Invalid container_uuid.", "InvalidUuid")
+
+    versions = db.dataset_versions(container_uri=uuid_to_uri(container_uuid, "container")) or []
+    version_numbers = [v.get("version") for v in versions if v.get("version") is not None]
+    latest_version = max(version_numbers, default=None)
+
+    output = []
+    for version in versions:
+        dataset_uuid = version.get("uuid")
+        records = db.datasets(
+            dataset_uuid=dataset_uuid, is_published=True, use_cache=False, limit=1
+        )
+        record = records[0] if records else {}
+        files = db.dataset_files(
+            dataset_uri=uuid_to_uri(dataset_uuid, "dataset"), private_view=True, limit=None
+        )
+        output.append(
+            {
+                "dataset_uuid": dataset_uuid,
+                "version": version.get("version"),
+                "posted_date": version.get("posted_date"),
+                "doi": record.get("doi"),
+                "title": record.get("title"),
+                "account_uuid": record.get("account_uuid"),
+                "file_count": len(files) if files is not None else 0,
+                "is_latest": version.get("version") == latest_version,
+            }
+        )
+    return output
+
+
+def files_of_version(
+    db: SparqlInterface, *, container_uuid: str | None, dataset_uuid: str | None
+) -> list[dict[str, Any]]:
+    """The files of the published version DATASET_UUID of CONTAINER_UUID.
+
+    For each file, ``also_in_versions`` lists the other versions that have
+    it: removing it from this version leaves it there. Raises
+    ChangeRefusedError for a missing or an invalid UUID.
+    """
+    if container_uuid is None or dataset_uuid is None:
+        raise ChangeRefusedError("Missing container_uuid or dataset_uuid.", "MissingRequiredField")
+    if not validator.is_valid_uuid(container_uuid):
+        raise ChangeRefusedError("Invalid container_uuid.", "InvalidUuid")
+    if not validator.is_valid_uuid(dataset_uuid):
+        raise ChangeRefusedError("Invalid dataset_uuid.", "InvalidUuid")
+
+    versions = db.dataset_versions(container_uri=uuid_to_uri(container_uuid, "container"))
+
+    target_files = []
+    shared: dict[str, list[int]] = {}
+    for version in versions or []:
+        version_dataset_uuid = version.get("uuid")
+        files = db.dataset_files(
+            dataset_uri=uuid_to_uri(version_dataset_uuid, "dataset"), private_view=True, limit=None
+        )
+        for file in files or []:
+            if version_dataset_uuid == dataset_uuid:
+                target_files.append(file)
+            else:
+                shared.setdefault(file.get("uuid"), []).append(version.get("version"))
+
+    return [
+        {
+            "uuid": file.get("uuid"),
+            "name": file.get("name"),
+            "size": file.get("size"),
+            "is_link_only": file.get("is_link_only"),
+            "computed_md5": file.get("computed_md5"),
+            "also_in_versions": sorted(shared.get(file.get("uuid"), [])),
+        }
+        for file in target_files
+    ]

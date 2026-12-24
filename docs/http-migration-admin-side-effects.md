@@ -292,11 +292,11 @@ The checks after the guards are in the handler, or in the service it calls:
 the UUID of a quota request, the method of `/admin/sparql` (`GET` shows the
 page, `POST` runs the query, any other method gives `500`) and the body. The
 merge routes read the JSON body in the handler and check its fields in
-`djehuty.services.account_merge`. The routes that change a published
-dataset read the values from the JSON body in the handler and check them in
-`djehuty.services.published_datasets`. They look up the administrator before
-those checks; legacy does it after them. That is one extra read: the answers
-and the writes are the same.
+`djehuty.services.account_merge`. The routes under
+`/admin/update-published-dataset/` read the values from the JSON body in the
+handler and check them in `djehuty.services.published_datasets`. The ones that
+change a dataset look up the administrator before those checks; legacy does it
+after them. That is one extra read: the answers and the writes are the same.
 
 | Routes | Order |
 |---|---|

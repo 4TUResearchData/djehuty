@@ -27,8 +27,7 @@ from werkzeug.sansio.utils import get_host
 
 from djehuty.api.dependencies import get_db
 from djehuty.services import account_merge, doi_repair, published_datasets, quotas, reports
-from djehuty.utils.convenience import html_to_plaintext, value_or_none
-from djehuty.utils.rdf import uuid_to_uri
+from djehuty.utils.convenience import value_or_none
 from djehuty.views.dependencies import require_accepts, require_method, require_privilege
 from djehuty.views.rendering import (
     MalformedJsonError,
@@ -582,51 +581,7 @@ def admin_update_published_dataset_search(
     except validator.ValidationError as error:
         return error_400(request, db, error.message, error.code)
 
-    search_query = None
-    if search_for is not None:
-        # Split on spaces, but keep a "quoted phrase" together, without the
-        # quotes. Brackets do not group words: the first part of the pattern
-        # already takes the "(", so the last part never matches, as in legacy.
-        search_terms = re.findall(r'[^" ]+|"[^"]+"|\([^)]+\)', search_for)
-        search_query = {
-            "operator": "AND",
-            "search_for": [term.strip('"') for term in search_terms],
-            "scope": ["title"],
-        }
-    records = db.datasets(
-        search_for=search_query,
-        search_for_raw=html_to_plaintext(search_for) if search_for else None,
-        is_latest=True,
-        is_published=True,
-        limit=50,
-    )
-    output = []
-    for dataset in records:
-        container_uuid = dataset.get("container_uuid")
-        version_count = None
-        if container_uuid is not None:
-            versions = db.dataset_versions(container_uri=uuid_to_uri(container_uuid, "container"))
-            version_count = len(versions) if versions is not None else None
-        output.append(
-            {
-                "uuid": dataset.get("uuid"),
-                "container_uuid": container_uuid,
-                "account_uuid": dataset.get("account_uuid"),
-                "title": dataset.get("title"),
-                "doi": dataset.get("doi"),
-                "version": dataset.get("version"),
-                "published_date": dataset.get("published_date"),
-                "version_count": version_count,
-                "is_embargoed": dataset.get("is_embargoed"),
-                "embargo_until_date": dataset.get("embargo_until_date"),
-                "embargo_type": dataset.get("embargo_type"),
-                "embargo_title": dataset.get("embargo_title"),
-                "embargo_reason": dataset.get("embargo_reason"),
-                "license_url": dataset.get("license_url"),
-                "license_name": dataset.get("license_name"),
-            }
-        )
-    return legacy_response(json.dumps(output))
+    return legacy_response(json.dumps(published_datasets.search_datasets(db, search_for)))
 
 
 @router.api_route(
@@ -775,38 +730,11 @@ def admin_remove_files_versions(
     except validator.ValidationError as error:
         return error_400(request, db, error.message, error.code)
 
-    if container_uuid is None:
-        return error_400(request, db, "Missing container_uuid.", "MissingRequiredField")
-    if not validator.is_valid_uuid(container_uuid):
-        return error_400(request, db, "Invalid container_uuid.", "InvalidUuid")
-
-    versions = db.dataset_versions(container_uri=uuid_to_uri(container_uuid, "container")) or []
-    version_numbers = [v.get("version") for v in versions if v.get("version") is not None]
-    latest_version = max(version_numbers, default=None)
-
-    output = []
-    for version in versions:
-        dataset_uuid = version.get("uuid")
-        records = db.datasets(
-            dataset_uuid=dataset_uuid, is_published=True, use_cache=False, limit=1
-        )
-        record = records[0] if records else {}
-        files = db.dataset_files(
-            dataset_uri=uuid_to_uri(dataset_uuid, "dataset"), private_view=True, limit=None
-        )
-        output.append(
-            {
-                "dataset_uuid": dataset_uuid,
-                "version": version.get("version"),
-                "posted_date": version.get("posted_date"),
-                "doi": record.get("doi"),
-                "title": record.get("title"),
-                "account_uuid": record.get("account_uuid"),
-                "file_count": len(files) if files is not None else 0,
-                "is_latest": version.get("version") == latest_version,
-            }
-        )
-    return legacy_response(json.dumps(output))
+    try:
+        versions = published_datasets.versions_with_files(db, container_uuid)
+    except published_datasets.ChangeRefusedError as refusal:
+        return error_400(request, db, str(refusal), refusal.code)
+    return legacy_response(json.dumps(versions))
 
 
 @router.api_route(
@@ -832,43 +760,13 @@ def admin_remove_files_files(request: Request, db: SparqlInterface = Depends(get
     except validator.ValidationError as error:
         return error_400(request, db, error.message, error.code)
 
-    if container_uuid is None or dataset_uuid is None:
-        return error_400(
-            request, db, "Missing container_uuid or dataset_uuid.", "MissingRequiredField"
+    try:
+        files = published_datasets.files_of_version(
+            db, container_uuid=container_uuid, dataset_uuid=dataset_uuid
         )
-    if not validator.is_valid_uuid(container_uuid):
-        return error_400(request, db, "Invalid container_uuid.", "InvalidUuid")
-    if not validator.is_valid_uuid(dataset_uuid):
-        return error_400(request, db, "Invalid dataset_uuid.", "InvalidUuid")
-
-    versions = db.dataset_versions(container_uri=uuid_to_uri(container_uuid, "container"))
-
-    # The files of the chosen version, and for every file the other versions it is in.
-    target_files = []
-    shared: dict[str, list[int]] = {}
-    for version in versions or []:
-        version_dataset_uuid = version.get("uuid")
-        files = db.dataset_files(
-            dataset_uri=uuid_to_uri(version_dataset_uuid, "dataset"), private_view=True, limit=None
-        )
-        for file in files or []:
-            if version_dataset_uuid == dataset_uuid:
-                target_files.append(file)
-            else:
-                shared.setdefault(file.get("uuid"), []).append(version.get("version"))
-
-    output = [
-        {
-            "uuid": file.get("uuid"),
-            "name": file.get("name"),
-            "size": file.get("size"),
-            "is_link_only": file.get("is_link_only"),
-            "computed_md5": file.get("computed_md5"),
-            "also_in_versions": sorted(shared.get(file.get("uuid"), [])),
-        }
-        for file in target_files
-    ]
-    return legacy_response(json.dumps(output))
+    except published_datasets.ChangeRefusedError as refusal:
+        return error_400(request, db, str(refusal), refusal.code)
+    return legacy_response(json.dumps(files))
 
 
 @router.api_route(
