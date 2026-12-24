@@ -24,3 +24,9 @@ def test_the_admin_routes_are_not_in_the_openapi_schema():
     assert app.url_path_for("admin_impersonate", account_uuid="x") == "/admin/impersonate/x"
     # ...but the schema leaves them out.
     assert [path for path in app.openapi()["paths"] if path.startswith("/admin")] == []
+
+
+def test_the_app_starts_and_stops() -> None:
+    """Start and stop events have no path, so the /admin/ check must skip them."""
+    with TestClient(create_app(_DB())) as client:
+        assert client.get("/api/openapi.json").status_code == 200

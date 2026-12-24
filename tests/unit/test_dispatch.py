@@ -95,6 +95,13 @@ def test_head_to_new_sends_no_body(monkeypatch):
     assert body.read and body.closed
 
 
+def test_head_to_new_takes_a_body_without_close(monkeypatch: pytest.MonkeyPatch) -> None:
+    """WSGI does not require close(): a plain list has none."""
+    monkeypatch.setattr(rg, "ROUTE_GROUPS", (RouteGroup("api-v3", prefixes=("/v3/",)),))
+    app = WebServiceDispatcher(_legacy, lambda environ, start_response: [b"NEW"], default="new")
+    assert app({"PATH_INFO": "/v3/x", "REQUEST_METHOD": "HEAD"}, None) == []
+
+
 def test_other_methods_and_legacy_keep_the_body(monkeypatch):
     monkeypatch.setattr(rg, "ROUTE_GROUPS", (RouteGroup("api-v3", prefixes=("/v3/",)),))
     app = WebServiceDispatcher(_legacy, _new, default="new")
