@@ -17,6 +17,7 @@ import logging
 import uuid
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import anyio
 from fastapi import FastAPI, Request, Response
@@ -32,6 +33,7 @@ from djehuty.api.dependencies import get_db
 from djehuty.utils import convenience
 from djehuty.utils.convenience import css_string
 from djehuty.web.config import config
+from djehuty.web.database import SparqlInterface
 
 _log = logging.getLogger(__name__)
 
@@ -243,7 +245,7 @@ def respond_204() -> Response:
     return legacy_response(b"", media_type="text/plain", status_code=204)
 
 
-def error_400(request: Request, db, message: str, code: str | int) -> Response:
+def error_400(request: Request, db: SparqlInterface, message: str, code: str | int) -> Response:
     """Port of legacy ``error_400``: the 400 page if the client asks for HTML, else JSON.
 
     CODE is a name such as ``"InvalidUuid"``, or the number 400 (some handlers).
@@ -268,7 +270,7 @@ class MalformedJsonError(Exception):
     ``error_400(description, 400)``, like legacy's ``BadRequest``.
     """
 
-    def __init__(self, description: str):
+    def __init__(self, description: str) -> None:
         super().__init__(description)
         self.description = description
 
@@ -300,7 +302,7 @@ def _werkzeug_error(error: HTTPException) -> ViewError:
     return ViewError(werkzeug_response(error))
 
 
-def get_json(request: Request):
+def get_json(request: Request) -> Any:
     """Port of Werkzeug's ``get_json``. Call it from a plain ``def`` handler only.
 
     Without a JSON ``Content-Type``: Werkzeug's own 415 page (Werkzeug builds
@@ -366,6 +368,6 @@ def register_views_exception_handlers(app: FastAPI) -> None:
         return exc.response
 
     @app.exception_handler(MalformedJsonError)
-    def _handle_malformed_json(request: Request, exc: MalformedJsonError):
+    def _handle_malformed_json(request: Request, exc: MalformedJsonError) -> Response:
         _log.error("Received bad request: 400 Bad Request: %s", exc.description)
         return error_400(request, get_db(request), exc.description, 400)

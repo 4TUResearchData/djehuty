@@ -22,6 +22,7 @@ from djehuty.utils.convenience import (
 )
 from djehuty.web import validator, xml_formatter
 from djehuty.web.config import config
+from djehuty.web.database import SparqlInterface
 
 _log = logging.getLogger(__name__)
 
@@ -220,7 +221,14 @@ def metadata_export_parameters(db, item_id, version=None, item_type="dataset", f
     return parameters
 
 
-def update_item_doi(db, item_id, version=None, item_type="dataset", from_draft=True, doi=None):
+def update_item_doi(
+    db: SparqlInterface,
+    item_id: str,
+    version: int | None = None,
+    item_type: str = "dataset",
+    from_draft: bool = True,
+    doi: str | None = None,
+) -> bool:
     """Update the metadata of an existing DOI at DataCite.
 
     The metadata comes from the draft when ``from_draft`` is True (the

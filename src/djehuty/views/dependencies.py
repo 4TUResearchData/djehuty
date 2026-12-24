@@ -23,6 +23,8 @@ A guarded route reads the request body in its handler only, with
 and legacy never reads the body of a request it refuses.
 """
 
+from collections.abc import Callable
+
 from fastapi import Depends, Request
 
 from djehuty.api.dependencies import get_db
@@ -34,9 +36,10 @@ from djehuty.views.rendering import (
     error_406,
     html_error,
 )
+from djehuty.web.database import SparqlInterface
 
 
-def require_method(*methods: str):
+def require_method(*methods: str) -> Callable[[Request], None]:
     """405 unless the request method is one of METHODS.
 
     The method check of legacy's ``default_error_handling``: HEAD is allowed
@@ -56,7 +59,7 @@ def require_method(*methods: str):
     return dependency
 
 
-def require_accepts(content_type: str):
+def require_accepts(content_type: str) -> Callable[[Request], None]:
     """406 unless the client accepts CONTENT_TYPE.
 
     As legacy's ``accepts_content_type`` with ``strict=False``: no ``Accept``
@@ -70,7 +73,7 @@ def require_accepts(content_type: str):
     return dependency
 
 
-def require_privilege(*privileges: str):
+def require_privilege(*privileges: str) -> Callable[..., None]:
     """403 unless the caller has all PRIVILEGES.
 
     Each privilege is the name of a ``db.may_*`` method. They are asked in
@@ -82,7 +85,7 @@ def require_privilege(*privileges: str):
     if not privileges:
         raise ValueError("require_privilege needs at least one privilege.")
 
-    def dependency(request: Request, db=Depends(get_db)) -> None:
+    def dependency(request: Request, db: SparqlInterface = Depends(get_db)) -> None:
         token = cookie_token(request)
         if not all(getattr(db, privilege)(token) for privilege in privileges):
             raise ViewError(html_error(request, db, 403))

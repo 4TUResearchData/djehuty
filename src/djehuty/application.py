@@ -10,6 +10,7 @@ import json
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.types import Receive, Scope, Send
 
 from djehuty.api.exceptions import register_exception_handlers
 from djehuty.api.v2.router import router as v2_router
@@ -31,7 +32,7 @@ class _ApiCORSMiddleware(CORSMiddleware):
     headers, and answer a preflight itself without running the route.
     """
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             # The path as the dispatcher and the routes see it (PATH_INFO).
             path = scope["path"].removeprefix(scope.get("root_path", ""))

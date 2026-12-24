@@ -5,6 +5,8 @@ Never imports djehuty.web.wsgi; the legacy app is passed in.
 
 import json
 import logging
+from collections.abc import Iterable
+from typing import Any
 
 from werkzeug.wrappers import Request
 
@@ -53,7 +55,7 @@ class WebServiceDispatcher:
         return self.legacy(environ, start_response)
 
 
-def _log_access(environ):
+def _log_access(environ: dict[str, Any]) -> None:
     """Write legacy's access line, ``<address> requested <method> <path>?<query>.``
 
     As legacy's WebServer.log_access_directly, or log_access_using_x_forwarded_for
@@ -72,7 +74,7 @@ def _log_access(environ):
     _log.log(_ACCESS, "%s requested %s %s.", address, request.method, full_path)
 
 
-def _without_body(app_iter):
+def _without_body(app_iter: Iterable[bytes]) -> list[bytes]:
     """Run the new app to the end, but send no body: the answer to HEAD.
 
     Legacy's Werkzeug ``Response`` leaves out the body for HEAD; the new
