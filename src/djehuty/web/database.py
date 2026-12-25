@@ -13,6 +13,7 @@ from datetime import datetime
 from jinja2 import Environment, FileSystemLoader
 from rdflib import RDF, XSD, Dataset, Graph, Literal, URIRef
 from rdflib.plugins.stores import memory, sparqlstore
+from rdflib.plugins.stores.sparqlconnector import SPARQLConnector
 from rdflib.store import CORRUPTED_STORE, NO_STORE
 
 from djehuty.utils import convenience as conv
@@ -34,6 +35,21 @@ def rdflib_network_audit_hook(name, arguments):
     ):
         logger = logging.getLogger(__name__)
         logger.audit("Attempted to send a network request to %s", arguments[0])
+
+
+class DirectUpdateStore(sparqlstore.SPARQLUpdateStore):
+    """SPARQL store that sends each update once, straight away.
+
+    RDFLib's own store collects updates in a list and sends that list on
+    commit(), and also before every query.  All request threads share one
+    store, so one request could send the update of another one again.  When
+    that update deletes a list, such as the authors of a dataset, it can
+    arrive after the new list was saved, and delete that too.
+    """
+
+    def update(self, query, *_args, **_kwargs):
+        """Send QUERY as it is: RDFLib's namespaces and bindings are not added."""
+        SPARQLConnector.update(self, query)
 
 
 class SparqlInterface:
@@ -83,7 +99,7 @@ class SparqlInterface:
             if config.update_endpoint is None:
                 config.update_endpoint = config.endpoint
 
-            self.store = sparqlstore.SPARQLUpdateStore(
+            self.store = DirectUpdateStore(
                 # Avoid rdflib from wrapping in a blank-node graph by setting
                 # context_aware to False.
                 context_aware=False,
@@ -1808,7 +1824,10 @@ class SparqlInterface:
                 item_uuid=item_uuid, is_published=None, is_latest=None, account_uuid=account_uuid
             )[0]
 
-            self.delete_associations(item_uuid, account_uuid, predicate)
+            if not self.delete_associations(item_uuid, account_uuid, predicate):
+                self.log.error("%s delete query failed for %s", predicate, item_uuid)
+                return False
+
             if items:
                 self.insert_item_list(graph, URIRef(item["uri"]), items, predicate)
 
