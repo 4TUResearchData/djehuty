@@ -60,6 +60,7 @@ class RuntimeConfiguration:  # pylint: disable=too-few-public-methods
         self.in_production = False
         self.in_preproduction = False
         self.using_uwsgi = False
+        self.use_x_forwarded_for = False
         self.maintenance_mode = False
         # Seal the storage subsystem (uploads, downloads, thumbnails, IIIF, git,
         # publish) with 503 while metadata stays live.

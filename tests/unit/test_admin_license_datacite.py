@@ -7,14 +7,16 @@ change is undone in the database and in any record DataCite already accepted.
 
 The database and the DataCite call are replaced by fakes that append each call
 to EVENTS, so a test can check what was written and in which order.
+
+These tests run on legacy. The new stack's tests for the same cases are in
+test_views_admin_side_effects.py, test_services_published_datasets.py and
+test_services_datacite.py, so this file can be deleted with legacy.
 """
 
 import json
 import logging
-import os
 
 import requests
-from jinja2 import Environment, FileSystemLoader
 from werkzeug.test import Client
 
 from djehuty.utils import convenience
@@ -33,15 +35,6 @@ NEW_LICENSE = "https://creativecommons.org/publicdomain/zero/1.0/"
 
 CONTAINER_TARGET = (None, CONTAINER_DOI)
 VERSION_TARGET = (2, None)
-
-TEMPLATE_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
-    "src",
-    "djehuty",
-    "web",
-    "resources",
-    "sparql_templates",
-)
 
 
 class _Cache:
@@ -224,36 +217,6 @@ def test_a_dataset_without_a_licence_is_cleared_again(monkeypatch):
         ("db", None),
         ("doi", CONTAINER_TARGET),
     ]
-
-
-def _render_update_license(new_license_url):
-    environment = Environment(loader=FileSystemLoader(TEMPLATE_DIR), autoescape=True)
-    return environment.get_template("admin_update_license.sparql").render(
-        {
-            "state_graph": "djehuty://test",
-            "container_uri": f"container:{CONTAINER_UUID}",
-            "dataset_uri": f"dataset:{DATASET_UUID}",
-            "new_license_url": new_license_url,
-        }
-    )
-
-
-def test_clearing_the_licence_inserts_nothing():
-    """With None, the query only deletes the licence. It must not insert the
-    text "None" as a licence."""
-    query = _render_update_license(None)
-    changes = query.split("WHERE", 1)[0]
-    assert "?dataset djht:license ?current_license" in changes
-    assert "INSERT" not in changes
-    assert "None" not in query
-
-
-def test_setting_a_licence_replaces_the_old_one():
-    """With a URL, the query deletes the old licence and inserts the new one."""
-    query = _render_update_license(NEW_LICENSE)
-    changes = query.split("WHERE", 1)[0]
-    assert "?dataset djht:license ?current_license" in changes
-    assert f"?dataset djht:license <{NEW_LICENSE}>" in changes
 
 
 def test_a_failed_resend_is_reported_as_out_of_step(monkeypatch):
