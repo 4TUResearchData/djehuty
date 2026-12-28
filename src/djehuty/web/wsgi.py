@@ -1272,12 +1272,14 @@ class WebServer:
     def __files_by_id_or_uri (self, identifier=None,
                               account_uuid=None,
                               dataset_uri=None,
-                              private_view=False):
+                              private_view=False,
+                              is_published=False):
         try:
             parameters = {
                 "dataset_uri": dataset_uri,
                 "account_uuid": account_uuid,
-                "private_view": private_view
+                "private_view": private_view,
+                "is_published": is_published
             }
             file = None
             if parses_to_int (identifier):
@@ -1324,10 +1326,12 @@ class WebServer:
     def __file_by_id_or_uri (self, identifier,
                              account_uuid=None,
                              dataset_uri=None,
-                             private_view=False):
+                             private_view=False,
+                             is_published=False):
         try:
             return self.__files_by_id_or_uri (identifier, account_uuid,
-                                              dataset_uri, private_view)[0]
+                                              dataset_uri, private_view,
+                                              is_published)[0]
         except (TypeError, IndexError):
             return None
 
@@ -5155,12 +5159,6 @@ class WebServer:
                     return self.error_400(request, "Invalid version uuid in selection.",
                                           "InvalidUuid")
 
-            if confirm_doi.strip() != expected_doi.strip():
-                return self.error_400 (
-                    request,
-                    "Confirmation DOI does not match the dataset DOI.",
-                    "ConfirmationMismatch")
-
             container_doi = value_or_none(
                 self.db.container(container_uuid, use_cache=False), "doi")
             if not container_doi:
@@ -6500,7 +6498,12 @@ class WebServer:
                     metadata = self.__files_by_id_or_uri (dataset_uri = dataset["uri"])
                 else:
                     self.log.info ("File %s accessed through published dataset.", file_id)
-                    metadata = self.__file_by_id_or_uri (file_id)
+                    metadata = self.__file_by_id_or_uri (file_id, is_published=True)
+                    account_uuid = self.account_uuid_from_request (request)
+                    if metadata is None and account_uuid is not None:
+                        # The edit form links to files of the user's own draft.
+                        metadata = self.__file_by_id_or_uri (file_id,
+                                                             account_uuid = account_uuid)
 
             return dataset, metadata
 

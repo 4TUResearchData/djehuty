@@ -2,14 +2,16 @@
 
 import logging
 import tempfile
+from types import MethodType, SimpleNamespace
 
 import pytest
-from rdflib import RDF, XSD, Graph, Literal, URIRef
+from rdflib import RDF, RDFS, XSD, Graph, Literal, URIRef
 
-from djehuty.services import versioning
+from djehuty.services import datacite, versioning
 from djehuty.utils import rdf
 from djehuty.web.config import config
 from djehuty.web.database import RetractRefused, SparqlInterface
+from djehuty.web.wsgi import WebServer
 
 DJHT = rdf.DJHT
 BOOLEAN = XSD.boolean
@@ -416,6 +418,75 @@ class TestRetractSubset:
         assert refusal.value.code == "NoVersionsSelected"
         assert _members(db, "published_versions") == _uris(VERSIONS)
         assert not _has(db, _container_uri(CONTAINER), "retracted_versions")
+
+
+FILE_CONTAINER = "3f2b8c1e-5d4a-4e6f-8a7b-9c0d1e2f3a4b"
+FILES = [
+    "1a2b3c4d-1111-4111-8111-111111111111",
+    "1a2b3c4d-2222-4222-8222-222222222222",
+    "1a2b3c4d-3333-4333-8333-333333333333",
+]
+
+
+def _downloaded_file(db, file_uuid, account_uuid=None):
+    """The file ACCOUNT_UUID, or an anonymous visitor, gets for FILE_UUID, or None."""
+    server = SimpleNamespace(db=db, log=logging.getLogger(__name__))
+    server.account_uuid_from_request = lambda request: account_uuid
+    server._WebServer__dataset_by_referer = lambda request: None
+    for name in ("__dataset_by_id_or_uri", "__files_by_id_or_uri", "__file_by_id_or_uri"):
+        method = f"_WebServer{name}"
+        setattr(server, method, MethodType(getattr(WebServer, method), server))
+    return WebServer._WebServer__accessible_files_for_dataset(
+        server, None, FILE_CONTAINER, file_uuid
+    )[1]
+
+
+def _seed_files(db, versions):
+    """Give each of VERSIONS its own file from FILES."""
+    graph = Graph()
+    graph.add((DJHT["DatasetContainer"], RDFS.subClassOf, DJHT["Container"]))
+    for version, file_uuid in zip(versions, FILES, strict=True):
+        file_uri = URIRef(rdf.uuid_to_uri(file_uuid, "file"))
+        rdf.add(graph, file_uri, RDF.type, DJHT["File"], "uri")
+        rdf.add(graph, file_uri, DJHT["name"], "data.csv", XSD.string)
+        db.insert_item_list(graph, _dataset_uri(version), [file_uri], "files")
+    db.add_triples_from_graph(graph)
+
+
+def test_files_of_a_retracted_version_are_not_public(db):
+    _seed_container(db, FILE_CONTAINER, VERSIONS)
+    _seed_files(db, VERSIONS)
+    assert _downloaded_file(db, FILES[1]) is not None
+
+    assert _retract(db, VERSIONS[1:2], FILE_CONTAINER) is True
+
+    assert _downloaded_file(db, FILES[1]) is None
+    assert _downloaded_file(db, FILES[0]) is not None
+    assert _downloaded_file(db, FILES[2]) is not None
+
+
+def test_only_the_owner_can_open_files_of_a_new_draft(db):
+    _seed_container(db, FILE_CONTAINER, VERSIONS[:2], draft=DRAFT)
+    _seed_files(db, [*VERSIONS[:2], DRAFT])
+
+    assert _downloaded_file(db, FILES[2], account_uuid=OWNER) is not None
+    assert _downloaded_file(db, FILES[2], account_uuid=ADMIN) is None
+
+
+def test_snapshot_does_not_read_the_container_doi_from_the_cache(db):
+    _seed_container(db, FILE_CONTAINER, VERSIONS)
+    db.container(FILE_CONTAINER)
+    graph = Graph()
+    rdf.add(graph, _container_uri(FILE_CONTAINER), DJHT["doi"], "10.4121/x", XSD.string)
+    for number, version in enumerate(VERSIONS, start=1):
+        rdf.add(graph, _dataset_uri(version), DJHT["doi"], f"10.4121/x.v{number}", XSD.string)
+    db.add_triples_from_graph(graph)
+
+    snapshot = datacite.retract_snapshot(
+        db, FILE_CONTAINER, db.plan_retract(FILE_CONTAINER, VERSIONS[:1])
+    )
+
+    assert snapshot[1]["container_doi"] == "10.4121/x"
 
 
 def _count(db, predicate, container=CONTAINER):

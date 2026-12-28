@@ -850,6 +850,7 @@ class SparqlInterface:
         private_view=None,
         is_incomplete=None,
         is_image=None,
+        is_published=False,
     ):
         """Procedure to retrieve files of a dataset."""
 
@@ -875,6 +876,7 @@ class SparqlInterface:
                 "account_uuid": account_uuid,
                 "private_view": private_view,
                 "file_uuid": file_uuid,
+                "is_published": is_published,
                 "filters": filters,
             },
         )

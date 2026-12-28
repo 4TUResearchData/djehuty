@@ -159,7 +159,7 @@ def metadata_export_parameters(db, item_id, version=None, item_type="dataset", f
     items_function = db.collections
     if is_dataset:
         items_function = db.datasets
-    container = db.container(container_uuid, item_type=item_type, use_cache=bool(version))
+    container = db.container(container_uuid, item_type=item_type, use_cache=False)
     current_version = version
     if not version:
         if from_draft:
