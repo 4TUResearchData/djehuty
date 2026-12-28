@@ -379,6 +379,16 @@ class TestRetractSubset:
         assert _members(db, "published_versions") == _uris(VERSIONS[2:])
         assert _members(db, "retracted_versions") == _uris(VERSIONS[:2])
 
+    def test_retracted_list_without_indexes_is_kept(self, db):
+        _seed_container(db, CONTAINER, VERSIONS)
+        assert _retract(db, VERSIONS[:1]) is True
+        db.sparql.update(
+            f"DELETE WHERE {{ GRAPH <{config.state_graph}> {{ "
+            f"<{_head(db, 'retracted_versions')}> <{DJHT['index']}> ?index . }} }}"
+        )
+        assert _retract(db, VERSIONS[1:2]) is True
+        assert _members(db, "retracted_versions") == _uris(VERSIONS[:2])
+
     def test_latest_with_an_open_draft_is_retracted_and_keeps_the_draft(self, db):
         _seed_container(db, CONTAINER, VERSIONS, draft=DRAFT)
         assert _retract(db, VERSIONS[-1:]) is True
