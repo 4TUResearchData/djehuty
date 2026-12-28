@@ -124,7 +124,7 @@ class TestError410:
         rendered = {}
         server = SimpleNamespace(rendered=rendered)
         server.accepts_html = lambda request, strict=False: True
-        server.db = SimpleNamespace(authors=lambda **kwargs: authors)
+        server.db = SimpleNamespace(authors=lambda limit=10, **kwargs: authors[:limit])
 
         def render(request, template, **context):
             rendered.update(template=template, **context)
@@ -140,6 +140,12 @@ class TestError410:
         assert server.rendered["item"] is ITEM
         assert server.rendered["authors"] == AUTHORS
         assert server.rendered["version"] == "1"
+
+    def test_all_authors_are_listed(self):
+        authors = [{"full_name": f"Author {number}"} for number in range(13)]
+        server = self._error_410_server(authors)
+        WebServer.error_410(server, object(), ITEM, "1")
+        assert server.rendered["authors"] == authors
 
     def test_generic_page_does_not_query_authors(self):
         server = self._error_410_server(None)

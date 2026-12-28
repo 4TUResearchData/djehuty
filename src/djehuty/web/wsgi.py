@@ -1083,7 +1083,7 @@ class WebServer:
         if self.accepts_html (request, strict=True):
             authors = []
             if item is not None:
-                authors = self.db.authors(item_uri=item["uri"], item_type="dataset")
+                authors = self.db.authors(item_uri=item["uri"], item_type="dataset", limit=None)
             response = self.__render_template(request, "410.html", item=item,
                                               authors=authors, version=version)
         else:
