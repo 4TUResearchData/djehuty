@@ -493,6 +493,7 @@ class SparqlInterface:
         organizations=None,
         codecheck_certificate_doi=None,
         is_deleted=False,
+        is_retracted=False,
     ):
         """Procedure to retrieve version(s) of datasets."""
 
@@ -557,6 +558,7 @@ class SparqlInterface:
                 "is_published": is_published,
                 "is_under_review": is_under_review,
                 "is_deleted": is_deleted,
+                "is_retracted": is_retracted,
                 "private_link_id_string": private_link_id_string,
                 "search_for_raw": rdf.escape_string_value(search_for_raw),
                 # Only join the tags list when a filter actually references ?tag.

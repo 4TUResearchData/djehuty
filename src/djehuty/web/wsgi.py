@@ -1210,7 +1210,8 @@ class WebServer:
     def __dataset_by_id_or_uri (self, identifier, account_uuid=None,
                                 is_published=True, is_latest=False,
                                 is_under_review=None, version=None,
-                                use_cache=True, is_deleted=False):
+                                use_cache=True, is_deleted=False,
+                                is_retracted=False):
         try:
             if version is not None and not parses_to_int (version):
                 return None
@@ -1220,6 +1221,8 @@ class WebServer:
                 "is_latest": is_latest,
                 "is_under_review": is_under_review,
                 "is_deleted": is_deleted,
+                "is_retracted": is_retracted,
+                "order": "version" if is_retracted else None,
                 "version": version,
                 "account_uuid": account_uuid,
                 "use_cache": use_cache,
@@ -5809,10 +5812,14 @@ class WebServer:
 
             ## For retracted datasets we display a different error page.
             if dataset is None:
+                retracted = self.__dataset_by_id_or_uri(dataset_id, version=version,
+                                                        is_retracted=True)
+                if retracted is not None:
+                    return self.error_410(request, retracted, version)
                 dataset = self.__dataset_by_id_or_uri(dataset_id, is_published=None,
                                                       is_latest=None, version=version)
                 if dataset is not None and value_or (dataset, "is_public", 1) == 0:
-                    return self.error_410(request, dataset, version)
+                    return self.error_410(request)
                 return self.error_404 (request)
 
         my_collections = []

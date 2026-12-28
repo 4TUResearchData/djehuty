@@ -88,9 +88,11 @@ def _server(datasets):
 
     def lookup(identifier, **parameters):
         calls.append(parameters)
+        if parameters.get("is_retracted"):
+            return datasets.get("retracted")
         if parameters["is_published"] is None:
-            return datasets["retracted"]
-        return datasets["public"]
+            return datasets.get("any")
+        return None
 
     server._WebServer__dataset_by_id_or_uri = lookup
     return server
@@ -99,7 +101,7 @@ def _server(datasets):
 class TestUiDatasetFallback:
     def test_fallback_looks_up_the_requested_version(self):
         retracted = {"uri": "dataset:1", "is_public": 0}
-        server = _server({"public": None, "retracted": retracted})
+        server = _server({"retracted": retracted, "any": retracted})
 
         response = WebServer.ui_dataset(server, object(), CONTAINER, "1")
 
@@ -107,15 +109,19 @@ class TestUiDatasetFallback:
         assert server.calls[-1]["version"] == "1"
 
     def test_missing_dataset_is_404(self):
-        server = _server({"public": None, "retracted": None})
+        server = _server({})
         assert WebServer.ui_dataset(server, object(), CONTAINER, "1") == "404"
+
+    def test_draft_gets_the_generic_page(self):
+        server = _server({"any": {"uri": "dataset:1", "is_public": 0, "title": "A draft"}})
+        assert WebServer.ui_dataset(server, object(), CONTAINER) == ("410", None, None)
 
     @pytest.mark.parametrize("flag", [1, None])
     def test_public_record_in_fallback_is_404(self, flag):
         record = {"uri": "dataset:1"}
         if flag is not None:
             record["is_public"] = flag
-        server = _server({"public": None, "retracted": record})
+        server = _server({"any": record})
         assert WebServer.ui_dataset(server, object(), CONTAINER, "1") == "404"
 
 

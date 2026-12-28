@@ -355,6 +355,13 @@ class TestRetractSubset:
         assert rows[0]["retracted_published_date"].startswith("2026-01-01")
         assert rows[0]["retracted_date"]
 
+    def test_retracted_query_returns_the_newest_version_and_no_draft(self, db):
+        _seed_container(db, CONTAINER, VERSIONS, draft=DRAFT)
+        assert _retract(db, VERSIONS[1:]) is True
+        assert _retract(db, VERSIONS[:1]) is True
+        rows = db.datasets(container_uuid=CONTAINER, is_retracted=True, order="version")
+        assert [row["title"] for row in rows] == ["Version 3", "Version 2", "Version 1"]
+
     def test_latest_and_older_together(self, db):
         _seed_container(db, CONTAINER, VERSIONS)
         assert _retract(db, [VERSIONS[0], VERSIONS[2]]) is True
