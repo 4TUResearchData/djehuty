@@ -140,6 +140,14 @@ class TestSyncAfterRetract:
         assert f">{CONTAINER_DOI}</identifier>" in xml
         assert "Withdrawn" not in xml
 
+    def test_container_doi_is_not_read_from_the_cache(self, server, puts):
+        server.db.container = lambda uuid, use_cache=True: (
+            {} if use_cache else {"doi": CONTAINER_DOI}
+        )
+        _sync(server, [1], _plan(selected=[1], remaining=[2, 3]))
+
+        assert [doi for doi, _ in puts] == [VERSION_DOIS[1], CONTAINER_DOI]
+
     def test_container_doi_hidden_when_everything_is_retracted(self, server, puts):
         _sync(server, [1, 2, 3], _plan(selected=[1, 2, 3], remaining=[]))
 

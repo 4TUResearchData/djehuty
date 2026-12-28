@@ -316,7 +316,7 @@ def _retract_doi(doi, parameters, container_uuid, version):
 def sync_after_retract(db, container_uuid, snapshot, plan):
     """Brings DataCite in line with a finished retract.  Returns warning strings."""
     warnings = []
-    container_doi = value_or_none(db.container(container_uuid), "doi")
+    container_doi = value_or_none(db.container(container_uuid, use_cache=False), "doi")
 
     for number, parameters in snapshot.items():
         if parameters is None:
