@@ -6,10 +6,10 @@ WHERE {
     ?container rdf:type                  djht:DatasetContainer ;
                djht:retracted_versions   ?head .
     ?head      rdf:rest*                 ?node .
-    ?node      rdf:first                 ?dataset_uri ;
-               djht:index                ?index .
+    ?node      rdf:first                 ?dataset_uri .
+    OPTIONAL { ?dataset_uri djht:version ?version . }
     FILTER (?container = <{{container_uri}}>)
   }
 }
-ORDER BY ?index
+ORDER BY ?version
 {% endblock %}
