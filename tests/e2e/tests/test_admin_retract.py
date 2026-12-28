@@ -264,7 +264,6 @@ class TestAdminRetractAccessControl:
                     "container_uuid": "00000000-0000-0000-0000-000000000000",
                     "version_uuids": ["00000000-0000-0000-0000-000000000000"],
                     "confirm_doi": "10.0/x",
-                    "expected_doi": "10.0/x",
                 }
             ),
             headers={"Content-Type": "application/json"},
@@ -282,19 +281,7 @@ class TestAdminRetractAccessControl:
         assert response.status == 400
 
     def test_execute_api_rejects_doi_mismatch(self, admin_page: Page):
-        response = admin_page.request.fetch(
-            "/admin/update-published-dataset/retract/execute",
-            method="PUT",
-            data=json.dumps(
-                {
-                    "container_uuid": "00000000-0000-4000-8000-000000000000",
-                    "version_uuids": ["00000000-0000-4000-8000-000000000000"],
-                    "confirm_doi": "wrong",
-                    "expected_doi": "right",
-                }
-            ),
-            headers={"Content-Type": "application/json"},
-        )
+        response = self._execute(admin_page, confirm_doi="wrong")
         assert response.status == 400
         assert response.json()["code"] == "ConfirmationMismatch"
 
@@ -304,7 +291,6 @@ class TestAdminRetractAccessControl:
             "container_uuid": MULTI_SEEDS["older"]["container"],
             "version_uuids": [MULTI_SEEDS["older"]["versions"][0]],
             "confirm_doi": multi_doi("older"),
-            "expected_doi": multi_doi("older"),
         }
         payload.update(overrides)
         payload = {key: value for key, value in payload.items() if value is not None}

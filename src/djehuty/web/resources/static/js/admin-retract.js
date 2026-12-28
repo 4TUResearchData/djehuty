@@ -218,8 +218,7 @@ jQuery(document).ready(function () {
                 container_uuid:     selected_dataset.container_uuid,
                 version_uuids:      uuids,
                 owner_account_uuid: selected_dataset.account_uuid,
-                confirm_doi:        typed,
-                expected_doi:       selected_dataset.container_doi
+                confirm_doi:        typed
             })
         }).done(function (data) {
             var message = "<p>Retracted " + retract_count + " version(s).";

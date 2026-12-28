@@ -226,7 +226,6 @@ class FakeRequest:
         return {
             "container_uuid": CONTAINER,
             "confirm_doi": CONTAINER_DOI,
-            "expected_doi": CONTAINER_DOI,
             "version_uuids": [VERSION_UUIDS[1]],
         }
 

@@ -5125,18 +5125,16 @@ class WebServer:
                                                      maximum_length=36)
             confirm_doi    = validator.string_value (parameters, "confirm_doi",
                                                      maximum_length=255)
-            expected_doi   = validator.string_value (parameters, "expected_doi",
-                                                     maximum_length=255)
             owner_account_uuid = validator.string_value (
                 parameters, "owner_account_uuid",
                 maximum_length=36, required=False)
             version_uuids  = validator.array_value(parameters, "version_uuids",
                                                    required=True)
 
-            if container_uuid is None or confirm_doi is None or expected_doi is None:
+            if container_uuid is None or confirm_doi is None:
                 return self.error_400 (
                     request,
-                    "Missing container_uuid, confirm_doi or expected_doi.",
+                    "Missing container_uuid or confirm_doi.",
                     "MissingRequiredField")
             if not validator.is_valid_uuid (container_uuid):
                 return self.error_400 (
