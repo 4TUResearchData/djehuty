@@ -1,20 +1,18 @@
-"""Checks the retract cleanup query against a live Virtuoso, skipped when none is running."""
+"""Checks the retract cleanup query against Virtuoso."""
 
 import os
 import uuid
 
 import pytest
 import requests
+from config import SPARQL_URL
 from jinja2 import Environment, FileSystemLoader
 from requests.auth import HTTPDigestAuth
 
 from djehuty.web import database
 
-ENDPOINT = os.environ.get("DJEHUTY_TEST_VIRTUOSO", "http://localhost:8890")
-AUTH = HTTPDigestAuth(
-    os.environ.get("DJEHUTY_TEST_VIRTUOSO_USER", "dba"),
-    os.environ.get("DJEHUTY_TEST_VIRTUOSO_PASSWORD", "dba"),
-)
+# The dba password is set in docker/docker-compose.dev.yml.
+AUTH = HTTPDigestAuth("dba", "dba")
 TEMPLATES = os.path.join(os.path.dirname(database.__file__), "resources", "sparql_templates")
 PREFIXES = (
     "PREFIX djht: <https://ontologies.data.4tu.nl/djehuty/0.0.1/> "
@@ -24,7 +22,7 @@ PREFIXES = (
 
 def _run(query):
     response = requests.post(
-        f"{ENDPOINT}/sparql-auth",
+        f"{SPARQL_URL}-auth",
         data={"query": query},
         headers={"Accept": "application/sparql-results+json"},
         auth=AUTH,
@@ -36,11 +34,6 @@ def _run(query):
 
 @pytest.fixture
 def graph():
-    try:
-        requests.get(f"{ENDPOINT}/sparql", timeout=2)
-    except requests.RequestException:
-        pytest.skip("no Virtuoso reachable")
-
     name = f"djehuty://test-retract-{uuid.uuid4()}"
     yield name
     _run(f"DROP SILENT GRAPH <{name}>")
@@ -66,6 +59,7 @@ def _seed(graph):
     )
 
 
+@pytest.mark.admin
 def test_cleanup_deletes_only_the_nodes_under_the_given_head(graph):
     _seed(graph)
     template = Environment(loader=FileSystemLoader(TEMPLATES)).get_template(
