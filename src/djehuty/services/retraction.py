@@ -25,7 +25,7 @@ def retract(db, container_uuid, version_uuids, admin_account_uuid=None, owner_ac
     if not db.admin_retract_dataset(
         container_uuid,
         admin_account_uuid,
-        version_uuids=version_uuids,
+        plan,
         owner_account_uuid=owner_account_uuid,
     ):
         return None

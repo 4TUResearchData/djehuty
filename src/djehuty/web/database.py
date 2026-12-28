@@ -3467,25 +3467,22 @@ class SparqlInterface:
         self,
         container_uuid: str,
         admin_account_uuid: str | None,
-        version_uuids: list[str] | None = None,
+        plan: RetractPlan,
         owner_account_uuid: str | None = None,
     ) -> bool:
         """Admin procedure to retract published versions of a dataset.
 
-        Retracts every published version when VERSION_UUIDS is None, otherwise
-        only those. No draft is created.
+        Carries out PLAN, as worked out by 'plan_retract'. No draft is created.
 
-        Raises RetractRefused when nothing was changed because the request is
-        not allowed.  Returns True on success, False when a mutation failed."""
+        Returns True on success, False when a mutation failed."""
 
         self.log.info(
             "Admin retract start: admin=%s container=%s versions=%s",
             admin_account_uuid,
             container_uuid,
-            version_uuids or "all",
+            [version["uuid"] for version in plan["selected"]],
         )
 
-        plan = self.plan_retract(container_uuid, version_uuids)
         container_uri = rdf.uuid_to_uri(container_uuid, "container")
 
         # A crash part-way is fixed by hand from the STEP log.

@@ -130,7 +130,7 @@ def _flag_is_set(db, uuid, flag):
 
 
 def _retract(db, versions=None, container=CONTAINER):
-    return db.admin_retract_dataset(container, ADMIN, version_uuids=versions)
+    return db.admin_retract_dataset(container, ADMIN, db.plan_retract(container, versions))
 
 
 def _members(db, predicate, container=CONTAINER):

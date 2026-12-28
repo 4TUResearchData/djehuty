@@ -324,3 +324,15 @@ def test_snapshot_is_taken_before_the_retract(server, puts, monkeypatch):
     retraction.retract(server.db, CONTAINER, [VERSION_UUIDS[1]])
 
     assert calls == ["snapshot", "retract"]
+
+
+def test_the_same_plan_is_saved_and_synced(server, puts, monkeypatch):
+    plan = _plan(selected=[1], remaining=[2, 3])
+    used = []
+    server.db.plan_retract = lambda container, versions: plan
+    server.db.admin_retract_dataset = lambda container, admin, plan, **_: used.append(plan) or True
+    monkeypatch.setattr(datacite, "sync_after_retract", lambda *args: used.append(args[-1]) or [])
+
+    retraction.retract(server.db, CONTAINER, [VERSION_UUIDS[1]])
+
+    assert [used_plan is plan for used_plan in used] == [True, True]
