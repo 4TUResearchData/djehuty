@@ -3,7 +3,11 @@
 Owns the order of the retract steps.  Never imports djehuty.web.wsgi.
 """
 
+import logging
+
 from djehuty.services import datacite
+
+_log = logging.getLogger(__name__)
 
 
 def retract(db, container_uuid, version_uuids, admin_account_uuid=None, owner_account_uuid=None):
@@ -28,4 +32,12 @@ def retract(db, container_uuid, version_uuids, admin_account_uuid=None, owner_ac
 
     if not datacite.is_enabled():
         return []
-    return datacite.sync_after_retract(db, container_uuid, snapshot, plan)
+    try:
+        return datacite.sync_after_retract(db, container_uuid, snapshot, plan)
+    except Exception:
+        _log.exception(
+            "DataCiteSyncFailed: retract saved, DOIs may be out of date: container=%s versions=%s",
+            container_uuid,
+            [version["version"] for version in plan["selected"]],
+        )
+        return ["Some DOIs may still show the old information."]

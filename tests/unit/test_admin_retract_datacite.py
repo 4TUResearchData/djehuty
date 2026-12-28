@@ -243,6 +243,21 @@ class TestExecuteEndpoint:
         assert response.status_code == 200
         assert json.loads(response.get_data())["warnings"]
 
+    def test_crash_in_the_sync_is_reported_after_the_retract(self, server, monkeypatch, caplog):
+        def crash(*_):
+            raise KeyError("title")
+
+        monkeypatch.setattr(datacite, "sync_after_retract", crash)
+        with caplog.at_level(logging.ERROR, logger="djehuty.services.retraction"):
+            response, calls = _execute(server, _plan(selected=[1], remaining=[2, 3]))
+
+        assert calls == ["retract"]
+        assert response.status_code == 200
+        assert "old information" in json.loads(response.get_data())["warnings"][0]
+        assert "DataCiteSyncFailed: retract saved" in caplog.text
+        assert f"container={CONTAINER} versions=[1]" in caplog.text
+        assert "KeyError" in caplog.text
+
     def test_success_without_warnings_is_204(self, server, puts):
         response, _ = _execute(server, _plan(selected=[1], remaining=[2, 3]))
         assert response.status_code == 204
