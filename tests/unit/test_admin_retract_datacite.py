@@ -89,7 +89,7 @@ def settings(monkeypatch):
 @pytest.fixture
 def server(settings, monkeypatch):
     instance = WebServer.__new__(WebServer)
-    instance.db = SimpleNamespace(container=lambda uuid: {"doi": CONTAINER_DOI})
+    instance.db = SimpleNamespace(container=lambda uuid, **_: {"doi": CONTAINER_DOI})
 
     def export(db, container_uuid, version=None, item_type="dataset", from_draft=False):
         doi = VERSION_DOIS[version or 3]
@@ -263,6 +263,24 @@ class TestExecuteEndpoint:
         monkeypatch.setattr(config, "in_preproduction", True)
         response, _ = _execute(server, _plan(selected=[1], remaining=[2, 3]))
         assert response.status_code == 204
+        assert puts == []
+
+    @pytest.mark.parametrize(
+        ("container", "code"),
+        [
+            (None, "MissingContainerDoi"),
+            ({}, "MissingContainerDoi"),
+            ({"doi": "10.4121/other"}, "ConfirmationMismatch"),
+        ],
+    )
+    def test_container_doi_must_exist_and_match(self, server, puts, container, code):
+        server.db.container = lambda uuid, **_: container
+        server.error_400 = lambda request, message, code: SimpleNamespace(code=code)
+
+        response, calls = _execute(server, _plan(selected=[1], remaining=[2, 3]))
+
+        assert response.code == code
+        assert calls == []
         assert puts == []
 
     def test_refused_retract_never_reaches_datacite(self, server, puts):

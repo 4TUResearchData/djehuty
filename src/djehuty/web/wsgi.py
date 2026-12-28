@@ -5160,6 +5160,19 @@ class WebServer:
                     "Confirmation DOI does not match the dataset DOI.",
                     "ConfirmationMismatch")
 
+            container_doi = value_or_none(
+                self.db.container(container_uuid, use_cache=False), "doi")
+            if not container_doi:
+                return self.error_400(
+                    request,
+                    "The dataset has no container DOI.",
+                    "MissingContainerDoi")
+            if confirm_doi.strip() != container_doi:
+                return self.error_400(
+                    request,
+                    "Confirmation DOI does not match the dataset DOI.",
+                    "ConfirmationMismatch")
+
             admin_account = self.db.account_by_session_token (token)
             admin_account_uuid = None
             if isinstance (admin_account, dict):

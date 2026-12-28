@@ -37,7 +37,7 @@ jQuery(document).ready(function () {
     function refresh_selection () {
         var button = jQuery("#retract-preview-button");
         jQuery("#retract-selection-error").addClass("retract-hidden");
-        if (selected_uuids ().length === 0) {
+        if (selected_uuids ().length === 0 || !selected_dataset.container_doi) {
             button.addClass("disabled");
         } else {
             button.removeClass("disabled");
@@ -81,6 +81,7 @@ jQuery(document).ready(function () {
         jQuery("#retract-detail-title").text(d.title || "-");
         jQuery("#retract-detail-doi").text(d.container_doi || "-");
         jQuery("#retract-detail-container-uuid").text(d.container_uuid || "-");
+        jQuery("#retract-no-container-doi").toggleClass("retract-hidden", Boolean(d.container_doi));
         load_versions (d);
     }
 

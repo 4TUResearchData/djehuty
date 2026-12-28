@@ -303,8 +303,8 @@ class TestAdminRetractAccessControl:
         payload = {
             "container_uuid": MULTI_SEEDS["older"]["container"],
             "version_uuids": [MULTI_SEEDS["older"]["versions"][0]],
-            "confirm_doi": "10.0/x",
-            "expected_doi": "10.0/x",
+            "confirm_doi": multi_doi("older"),
+            "expected_doi": multi_doi("older"),
         }
         payload.update(overrides)
         payload = {key: value for key, value in payload.items() if value is not None}
