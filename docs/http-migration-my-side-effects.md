@@ -34,7 +34,7 @@ No side effects: `/my/datasets`, `/my/datasets/submitted-for-review`.
 | `/my/collections/<id>/delete` | `ui_delete_collection` | `delete_collection_draft`. Audit log if there is no draft |
 | `/my/collections/<id>/new-version-draft` | `ui_new_version_draft_collection` | `create_draft_from_published_collection` if there is no draft. Audit log if there is no published collection |
 | `/my/collections/<uuid>/private_links` | `ui_collection_private_links` | Audit log if the collection is not found |
-| `/my/collections/<uuid>/private_link/new` | `ui_collection_new_private_link` | `insert_private_link`, under the `PRIVATE_LINKS` lock. Audit log if the collection is not found |
+| `/my/collections/<uuid>/private_link/new` | `ui_collection_new_private_link` | `insert_private_link`, under the `PRIVATE_LINKS` lock |
 | `/my/collections/<uuid>/private_link/<link_id>/delete` | `ui_collection_delete_private_link` | `delete_private_links`, under the `PRIVATE_LINKS` lock |
 
 No side effects: `/my/collections`, `/my/collections/published/<id>`.
