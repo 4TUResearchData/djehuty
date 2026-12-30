@@ -44,7 +44,7 @@ function preview_dataset (dataset_uuid, event) {
                           `<p>Could not create a private link due to error ` +
                           `<code>${error_code}</code>.</p>`);
         });
-    });
+    }, true);
 }
 
 function gather_form_data () {
@@ -141,7 +141,7 @@ function gather_form_data () {
     return form_data;
 }
 
-function save_dataset (dataset_uuid, event, notify=true, on_success=jQuery.noop) {
+function save_dataset (dataset_uuid, event, notify=true, on_success=jQuery.noop, notify_errors=notify) {
     stop_event_propagation (event);
 
     // When keywords were entered but yet submitted, handle those first.
@@ -154,7 +154,7 @@ function save_dataset (dataset_uuid, event, notify=true, on_success=jQuery.noop)
     form_data = gather_form_data();
     if (form_data["is_embargoed"] && !form_data["embargo_until_date"] &&
         !jQuery("#restricted_access").prop("checked")) {
-        if (notify) {
+        if (notify_errors) {
             show_message ("failure", "<p>Please fill in the embargo date or select open access.</p>");
         }
         return;
@@ -171,7 +171,7 @@ function save_dataset (dataset_uuid, event, notify=true, on_success=jQuery.noop)
         }
         on_success ();
     }).fail(function (jqXHR, textStatus, errorThrown) {
-        if (notify) {
+        if (notify_errors) {
             let json = jqXHR.responseJSON;
             let message = "<p>Failed to save draft. Please try again at a later time.</p>";
             if (json) { message = `<p>Failed to save draft: ${json.message}</p>`; }
