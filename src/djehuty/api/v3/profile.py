@@ -49,7 +49,6 @@ def update_profile(
                     "first_name": "Ada",
                     "last_name": "Lovelace",
                     "job_title": "Research Data Steward",
-                    "email": "ada@example.org",
                 },
             }
         },
