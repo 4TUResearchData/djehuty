@@ -62,6 +62,6 @@ No side effects: `/my/physical-samples`, `/my/physical-samples/submitted-for-rev
 
 | Route | Legacy handler | Side effects |
 |---|---|---|
-| `/my/profile/connect-with-orcid` | `ui_profile_connect_with_orcid` | `POST {orcid_endpoint}/token`, `insert_author` if the account has no author record, `update_orcid_for_account`. Audit log if the exchange fails |
+| `/my/profile/connect-with-orcid` | `ui_profile_connect_with_orcid` | `POST {orcid_endpoint}/token`, `update_orcid_for_account`. `insert_author` is meant for accounts without an author record, but an empty result does not trigger it. Audit log if there is no ORCID iD in the response or no session |
 
 No side effects: `/my/profile`.
