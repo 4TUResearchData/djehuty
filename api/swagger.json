@@ -12308,8 +12308,7 @@
                   "value": {
                     "first_name": "Ada",
                     "last_name": "Lovelace",
-                    "job_title": "Research Data Steward",
-                    "email": "ada@example.org"
+                    "job_title": "Research Data Steward"
                   }
                 }
               }
@@ -13331,7 +13330,7 @@
           "V3 / SSI"
         ],
         "summary": "Receive dataset from SSI",
-        "operationId": "receive_from_ssi_v3_receive_from_ssi_delete",
+        "operationId": "receive_from_ssi_v3_receive_from_ssi_put",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -13351,7 +13350,7 @@
           "V3 / SSI"
         ],
         "summary": "Receive dataset from SSI",
-        "operationId": "receive_from_ssi_v3_receive_from_ssi_delete",
+        "operationId": "receive_from_ssi_v3_receive_from_ssi_put",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -13371,7 +13370,7 @@
           "V3 / SSI"
         ],
         "summary": "Receive dataset from SSI",
-        "operationId": "receive_from_ssi_v3_receive_from_ssi_delete",
+        "operationId": "receive_from_ssi_v3_receive_from_ssi_put",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -13391,7 +13390,7 @@
           "V3 / SSI"
         ],
         "summary": "Receive dataset from SSI",
-        "operationId": "receive_from_ssi_v3_receive_from_ssi_delete",
+        "operationId": "receive_from_ssi_v3_receive_from_ssi_put",
         "responses": {
           "200": {
             "description": "Successful Response",
