@@ -7,6 +7,7 @@ import json
 import logging
 from collections.abc import Iterable
 from typing import Any
+from urllib.parse import quote
 
 from werkzeug.wrappers import Request
 
@@ -49,6 +50,7 @@ class WebServiceDispatcher:
         if target_for_path(path, self.default, self.overrides) == "new":
             if group_for_path(path).name in _ACCESS_LINE_GROUPS:
                 _log_access(environ)
+            environ = _decodable(environ)
             if environ.get("REQUEST_METHOD") == "HEAD":
                 return _without_body(self.new(environ, start_response))
             return self.new(environ, start_response)
@@ -72,6 +74,22 @@ def _log_access(environ: dict[str, Any]) -> None:
     # Werkzeug's full_path, which legacy logs ("?" even without a query).
     full_path = f"{request.path}?{request.query_string.decode('utf-8', 'replace')}"
     _log.log(_ACCESS, "%s requested %s %s.", address, request.method, full_path)
+
+
+def _decodable(environ: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of ENVIRON that a2wsgi can decode.
+
+    a2wsgi crashes on a path that is not UTF-8 (/admin/%ff) and on a query
+    string that is not ASCII (?q=é). In the path, the bad bytes become U+FFFD,
+    as in Werkzeug. In the query string, they are percent-encoded.
+    """
+    path = environ.get("PATH_INFO", "").encode("latin-1").decode("utf-8", "replace")
+    query = environ.get("QUERY_STRING", "").encode("latin-1")
+    return {
+        **environ,
+        "PATH_INFO": path.encode("utf-8").decode("latin-1"),
+        "QUERY_STRING": quote(query, safe=bytes(range(128))),
+    }
 
 
 def _without_body(app_iter: Iterable[bytes]) -> list[bytes]:

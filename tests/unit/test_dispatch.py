@@ -151,6 +151,75 @@ def test_head_to_the_storage_seal_sends_no_body(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# Malformed URLs
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("path", "query", "new_path", "new_query"),
+    [
+        ("/v3/x", "", "/v3/x", ""),
+        ("/v3/cafÃ©", "a=%C3%A9&b=1+2&c={x}|^", "/v3/cafÃ©", "a=%C3%A9&b=1+2&c={x}|^"),
+        ("/v3/x", "q=cafÃ©", "/v3/x", "q=caf%C3%A9"),
+        ("/v3/x", "q=\xff", "/v3/x", "q=%FF"),
+        # The bad byte becomes U+FFFD
+        ("/v3/\xff", "", "/v3/\xef\xbf\xbd", ""),
+    ],
+)
+def test_new_gets_a_path_and_query_it_can_decode(
+    monkeypatch: pytest.MonkeyPatch, path: str, query: str, new_path: str, new_query: str
+) -> None:
+    monkeypatch.setattr(rg, "ROUTE_GROUPS", (RouteGroup("api-v3", prefixes=("/v3/",)),))
+    received = {}
+
+    def _record(environ, start_response):
+        received.update(environ)
+        return [b"NEW"]
+
+    app = WebServiceDispatcher(_legacy, _record, default="new")
+    sent = {"PATH_INFO": path, "QUERY_STRING": query, "REMOTE_ADDR": "10.0.0.1"}
+    assert app(sent, None) == [b"NEW"]
+    assert received == {**sent, "PATH_INFO": new_path, "QUERY_STRING": new_query}
+    assert (sent["PATH_INFO"], sent["QUERY_STRING"]) == (path, query)
+
+
+def test_legacy_gets_the_path_and_query_unchanged() -> None:
+    received = []
+
+    def _record(environ, start_response):
+        received.append(environ)
+        return [b"LEGACY"]
+
+    environ = {"PATH_INFO": "/x/\xff", "QUERY_STRING": "q=\xff"}
+    WebServiceDispatcher(_record, _new, default="new")(environ, None)
+    assert received == [{"PATH_INFO": "/x/\xff", "QUERY_STRING": "q=\xff"}]
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+@pytest.mark.parametrize(
+    ("path", "query", "status"),
+    [
+        ("/admin/dashboard", "q=cafÃ©", 403),
+        ("/admin/dashboard", "q=\xff", 403),
+        ("/admin/\xff", "", 404),
+        ("/review/overview", "q=cafÃ©", 403),
+    ],
+)
+def test_malformed_urls_through_the_real_new_stack(
+    path: str, query: str, status: int, method: str
+) -> None:
+    from werkzeug.test import EnvironBuilder
+    from werkzeug.wrappers import Response
+
+    class _FakeDB:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+
+    app = build_wsgi_app(_legacy, db=_FakeDB(), default="new", overrides={})
+    environ = EnvironBuilder(method=method).get_environ()
+    environ.update(PATH_INFO=path, QUERY_STRING=query)
+    assert Response.from_app(app, environ).status_code == status
+
+
+# ---------------------------------------------------------------------------
 # The access line: written for the admin group on the new stack
 # ---------------------------------------------------------------------------
 
