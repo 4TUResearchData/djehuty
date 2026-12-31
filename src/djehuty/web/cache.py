@@ -64,6 +64,7 @@ class FileCacheBackend(CacheBackend):
     def __init__(self, storage_path):
         self.storage = storage_path
         self.log = logging.getLogger(__name__)
+        self.next_cleanup = {}
 
     def cache_is_ready(self):
         """Procedure to set up and test the ability to cache."""
@@ -122,7 +123,26 @@ class FileCacheBackend(CacheBackend):
         except OSError:
             self.log.warning("Failed to save cache for %s.", key)
 
+        self.__remove_expired(prefix)
         return value
+
+    def __remove_expired(self, prefix):
+        """Remove the expired files of 'prefix', at most once per maximum age.
+
+        Reading only removes an expired file when the same query is asked again,
+        so without this every one-off search would leave its file behind."""
+
+        max_age = PREFIX_MAX_AGE.get(prefix)
+        if max_age is None or time.monotonic() < self.next_cleanup.get(prefix, 0):
+            return
+
+        self.next_cleanup[prefix] = time.monotonic() + max_age
+        for file_path in glob.glob(os.path.join(self.storage, f"{prefix}_*")):
+            try:
+                if time.time() - os.path.getmtime(file_path) > max_age:
+                    os.remove(file_path)
+            except OSError:
+                self.log.debug("Expired cache file %s was not removed.", file_path)
 
     def invalidate_by_prefix(self, prefix):
         """Procedure to remove all cache items belonging to 'prefix'."""
