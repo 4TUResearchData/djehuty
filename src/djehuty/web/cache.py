@@ -10,6 +10,12 @@ import hashlib
 import json
 import logging
 import os
+import time
+
+PUBLISHED_DATASETS = "published-datasets"
+
+# whether embargo has ended depends on the time, so no change announces it.
+PREFIX_MAX_AGE = {PUBLISHED_DATASETS: 600}
 
 
 class CacheBackend:
@@ -69,6 +75,11 @@ class FileCacheBackend(CacheBackend):
         """Returns the cached value or None."""
         try:
             filename = os.path.join(self.storage, f"{prefix}_{key}")
+            max_age = PREFIX_MAX_AGE.get(prefix)
+            if max_age is not None and time.time() - os.path.getmtime(filename) > max_age:
+                os.remove(filename)
+                return None
+
             with open(filename, "r", encoding="utf-8") as cache_file:
                 cached = cache_file.read()
                 if is_raw:

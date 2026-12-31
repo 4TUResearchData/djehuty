@@ -7,12 +7,14 @@ definition of the behaviour both must honour.
 """
 
 import json
+import os
+import time
 from types import SimpleNamespace
 
 import fakeredis
 import pytest
 
-from djehuty.web.cache import FileCacheBackend
+from djehuty.web.cache import PREFIX_MAX_AGE, PUBLISHED_DATASETS, FileCacheBackend
 from djehuty.web.cache_valkey import ValkeyCacheBackend
 
 
@@ -153,3 +155,28 @@ def test_invalidate_all_clears_everything(backend):
 
     assert backend.cached_value("datasets", d_key) is None
     assert backend.cached_value("collections", c_key) is None
+
+
+def test_draft_changes_leave_published_datasets_cached(backend):
+    key = backend.make_key("public-list")
+    backend.cache_value(PUBLISHED_DATASETS, key, {"v": "public"})
+    backend.invalidate_by_prefix("datasets")
+    assert backend.cached_value(PUBLISHED_DATASETS, key) == {"v": "public"}
+
+    backend.invalidate_by_prefix(PUBLISHED_DATASETS)
+    assert backend.cached_value(PUBLISHED_DATASETS, key) is None
+
+
+def test_file_backend_expires_published_datasets(tmp_path):
+    backend = _file_backend(tmp_path)
+    key = backend.make_key("q")
+    expired = time.time() - PREFIX_MAX_AGE[PUBLISHED_DATASETS] - 1
+    for prefix in (PUBLISHED_DATASETS, "datasets"):
+        backend.cache_value(prefix, key, {"v": "old"})
+        os.utime(os.path.join(backend.storage, f"{prefix}_{key}"), (expired, expired))
+
+    assert backend.cached_value(PUBLISHED_DATASETS, key) is None
+    assert backend.cached_value("datasets", key) == {"v": "old"}
+
+    backend.cache_value(PUBLISHED_DATASETS, key, {"v": "new"})
+    assert backend.cached_value(PUBLISHED_DATASETS, key) == {"v": "new"}

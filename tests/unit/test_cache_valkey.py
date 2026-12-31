@@ -7,8 +7,10 @@ coarse-invalidation escape hatch.
 """
 
 import fakeredis
+import pytest
 import redis
 
+from djehuty.web.cache import PREFIX_MAX_AGE, PUBLISHED_DATASETS
 from djehuty.web.cache_valkey import ValkeyCacheBackend
 from tests.unit.test_cache_backends import valkey_backend, valkey_config
 
@@ -134,3 +136,20 @@ def test_invalidate_by_prefix_is_a_single_counter_bump():
 
     # An unrelated base is untouched.
     assert backend.cached_value("accounts", other_key) == {"v": "keep"}
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        (None, PREFIX_MAX_AGE[PUBLISHED_DATASETS]),
+        (60, 60),
+        (86400, PREFIX_MAX_AGE[PUBLISHED_DATASETS]),
+    ],
+)
+def test_published_datasets_expire_at_the_shortest_limit(configured, expected):
+    backend = valkey_backend(cache_ttl=configured)
+    key = backend.make_key("q")
+    backend.cache_value(PUBLISHED_DATASETS, key, {"v": 1})
+    value_key = backend._value_key(backend._redis, PUBLISHED_DATASETS, key)
+    assert 0 < backend._redis.ttl(value_key) <= expected
+    assert backend._redis.ttl(value_key) > expected - 10
