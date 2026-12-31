@@ -35,6 +35,9 @@ class _Db:
         self.deleted = None
         self.delete_result = True
 
+    def invalidate_draft_physical_sample_caches(self):
+        self.cache.invalidate_by_prefix("physical-samples")
+
     def account_by_session_token(self, token):
         return {"uuid": "acct-1", "email": "x"} if token == "good" else None
 

@@ -353,7 +353,7 @@ def publish_physical_sample(
             logger.error("Failed to record Issued date for physical sample %s.", container_uuid)
 
     if config.igsn_prefix is not None and config.in_production and not config.in_preproduction:
-        if not datacite.register_physical_sample_doi(db, sample, account_uuid):
+        if not datacite.register_physical_sample_doi(db, sample):
             return Response(status_code=502)
 
     if db.publish_physical_sample(container_uuid, account_uuid):
@@ -494,7 +494,7 @@ def assign_reviewer(
         assigned_to=reviewer["uuid"],
         status="assigned",
     ):
-        db.cache.invalidate_by_prefix("physical-samples")
+        db.invalidate_draft_physical_sample_caches()
         db.cache.invalidate_by_prefix(f"physical-samples_{sample['account_uuid']}")
         return Response(status_code=204)
 

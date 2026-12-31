@@ -79,7 +79,7 @@ def upsert_collection_physical_samples(
             samples.append(URIRef(f"container:{sample['container_uuid']}"))
 
         if db.update_item_list(collection["uuid"], account["uuid"], samples, "physical_samples"):
-            db.cache.invalidate_by_prefix("physical-samples")
+            db.invalidate_draft_physical_sample_caches()
             return Response(status_code=205)
     except KeyError:
         raise InvalidInputError("Expected an array for 'samples'.", "NoSamplesField") from None
@@ -107,7 +107,7 @@ def delete_collection_physical_sample(
 
     container_uri = URIRef(f"container:{sample['container_uuid']}")
     if db.delete_item_from_list(collection["uri"], "physical_samples", container_uri):
-        db.cache.invalidate_by_prefix("physical-samples")
+        db.invalidate_draft_physical_sample_caches()
         return Response(status_code=204)
 
     _log.error(

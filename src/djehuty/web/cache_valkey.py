@@ -13,7 +13,7 @@ import redis
 from redis.backoff import NoBackoff
 from redis.retry import Retry
 
-from djehuty.web.cache import PREFIX_MAX_AGE, CacheBackend
+from djehuty.web.cache import PREFIX_MAX_AGE_SECONDS, CacheBackend
 
 FAMILY_BASES = ("datasets", "collections", "physical-samples")
 _SOCKET_TIMEOUT = 1
@@ -135,7 +135,7 @@ class ValkeyCacheBackend(CacheBackend):
                 client = self._client()
                 value_key = self._value_key(client, prefix, key)
                 stored = value if is_raw else json.dumps(value)
-                ttls = [ttl for ttl in (self.ttl, PREFIX_MAX_AGE.get(prefix)) if ttl]
+                ttls = [ttl for ttl in (self.ttl, PREFIX_MAX_AGE_SECONDS.get(prefix)) if ttl]
                 if ttls:
                     client.set(value_key, stored, ex=min(ttls))
                 else:

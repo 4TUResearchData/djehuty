@@ -188,10 +188,13 @@ def test_changing_a_collection_doi_shows_up_at_once(db, owner):
 
 def test_changing_a_sample_doi_shows_up_at_once(db, owner):
     _, sample_uuid = _publish_sample(db, owner)
-    assert "doi" not in _public_samples(db)[0]
+    lookups = ({}, {"account_uuid": owner})
+    for lookup in lookups:
+        assert "doi" not in _public_samples(db, **lookup)[0]
 
     assert db.update_doi_after_publishing(sample_uuid, "physical-sample", "10.5072/new")
-    assert _public_samples(db)[0]["doi"] == "10.5072/new"
+    for lookup in lookups:
+        assert _public_samples(db, **lookup)[0]["doi"] == "10.5072/new"
 
 
 def test_reserving_a_container_doi_shows_up_at_once(db, owner):

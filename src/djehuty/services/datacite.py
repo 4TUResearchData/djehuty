@@ -348,7 +348,7 @@ def physical_sample_datacite_parameters(db, sample, doi):
     }
 
 
-def register_physical_sample_doi(db, sample, account_uuid):
+def register_physical_sample_doi(db, sample):
     """Reserve and register the IGSN for a physical sample at DataCite.
 
     Physical samples are not versioned, so there is a single IGSN per
@@ -404,8 +404,6 @@ def register_physical_sample_doi(db, sample, account_uuid):
             if not db.update_doi_after_publishing(sample["sample_uuid"], "physical-sample", doi):
                 _log.error("Saving IGSN %s on sample %s failed.", doi, container_uuid)
                 return False
-            db.cache.invalidate_by_prefix(f"physical-samples_{account_uuid}")
-            db.cache.invalidate_by_prefix("physical-samples")
             return True
         _log.error("DataCite responded with %s (%s)", response.status_code, response.text)
     except requests.exceptions.RequestException as error:

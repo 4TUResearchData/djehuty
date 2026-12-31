@@ -35,6 +35,9 @@ class _Db:
         self.updated = None
         self.deleted = None
 
+    def invalidate_draft_dataset_caches(self):
+        self.cache.invalidate_by_prefix("datasets")
+
     def account_by_session_token(self, token):
         return {"uuid": "acct-1", "email": "x"} if token == "good" else None
 

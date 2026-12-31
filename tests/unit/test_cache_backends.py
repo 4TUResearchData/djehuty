@@ -15,7 +15,7 @@ import fakeredis
 import pytest
 
 from djehuty.web.cache import (
-    PREFIX_MAX_AGE,
+    PREFIX_MAX_AGE_SECONDS,
     PUBLISHED_COLLECTIONS,
     PUBLISHED_DATASETS,
     PUBLISHED_PHYSICAL_SAMPLES,
@@ -184,7 +184,7 @@ def test_draft_changes_leave_published_records_cached(backend, drafts, published
 def test_file_backend_expires_published_datasets(tmp_path):
     backend = _file_backend(tmp_path)
     key = backend.make_key("q")
-    expired = time.time() - PREFIX_MAX_AGE[PUBLISHED_DATASETS] - 1
+    expired = time.time() - PREFIX_MAX_AGE_SECONDS[PUBLISHED_DATASETS] - 1
     for prefix in (PUBLISHED_DATASETS, "datasets"):
         backend.cache_value(prefix, key, {"v": "old"})
         os.utime(os.path.join(backend.storage, f"{prefix}_{key}"), (expired, expired))
@@ -201,7 +201,7 @@ def _expired_file(backend, prefix, name):
     key = backend.make_key(name)
     backend.cache_value(prefix, key, {"v": name})
     path = os.path.join(backend.storage, f"{prefix}_{key}")
-    expired = time.time() - PREFIX_MAX_AGE[PUBLISHED_DATASETS] - 1
+    expired = time.time() - PREFIX_MAX_AGE_SECONDS[PUBLISHED_DATASETS] - 1
     os.utime(path, (expired, expired))
     return path
 
@@ -234,6 +234,6 @@ def test_file_backend_removes_expired_files_once_per_maximum_age(tmp_path, monke
     backend.cache_value(PUBLISHED_DATASETS, backend.make_key("second"), {"v": 2})
     assert os.path.exists(expired)
 
-    now += PREFIX_MAX_AGE[PUBLISHED_DATASETS]
+    now += PREFIX_MAX_AGE_SECONDS[PUBLISHED_DATASETS]
     backend.cache_value(PUBLISHED_DATASETS, backend.make_key("third"), {"v": 3})
     assert not os.path.exists(expired)

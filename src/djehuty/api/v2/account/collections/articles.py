@@ -95,7 +95,7 @@ def upsert_collection_articles(
             datasets[index] = URIRef(dataset["container_uri"])
 
         if db.update_item_list(collection["uuid"], account["uuid"], datasets, "datasets"):
-            db.cache.invalidate_by_prefix("datasets")
+            db.invalidate_draft_dataset_caches()
             return Response(status_code=205)
     except KeyError:
         raise InvalidInputError("Expected an array for 'articles'.", "NoArticlesField") from None
@@ -120,7 +120,7 @@ def delete_collection_article(
         raise NotFoundError()
 
     if db.delete_item_from_list(collection["uri"], "datasets", dataset["container_uri"]):
-        db.cache.invalidate_by_prefix("datasets")
+        db.invalidate_draft_dataset_caches()
         return Response(status_code=204)
 
     _log.error(

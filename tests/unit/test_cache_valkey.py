@@ -10,7 +10,7 @@ import fakeredis
 import pytest
 import redis
 
-from djehuty.web.cache import PREFIX_MAX_AGE, PUBLISHED_DATASETS
+from djehuty.web.cache import PREFIX_MAX_AGE_SECONDS, PUBLISHED_DATASETS
 from djehuty.web.cache_valkey import ValkeyCacheBackend
 from tests.unit.test_cache_backends import valkey_backend, valkey_config
 
@@ -141,9 +141,9 @@ def test_invalidate_by_prefix_is_a_single_counter_bump():
 @pytest.mark.parametrize(
     ("configured", "expected"),
     [
-        (None, PREFIX_MAX_AGE[PUBLISHED_DATASETS]),
+        (None, PREFIX_MAX_AGE_SECONDS[PUBLISHED_DATASETS]),
         (60, 60),
-        (86400, PREFIX_MAX_AGE[PUBLISHED_DATASETS]),
+        (86400, PREFIX_MAX_AGE_SECONDS[PUBLISHED_DATASETS]),
     ],
 )
 def test_published_datasets_expire_at_the_shortest_limit(configured, expected):

@@ -18,7 +18,7 @@ PUBLISHED_PHYSICAL_SAMPLES = "published-physical-samples"
 
 # An embargo ends with time, not with a write, so nothing clears the cache then
 # The limit also ends any outdated result that was cached during a change
-PREFIX_MAX_AGE = {
+PREFIX_MAX_AGE_SECONDS = {
     PUBLISHED_DATASETS: 600,
     PUBLISHED_COLLECTIONS: 600,
     PUBLISHED_PHYSICAL_SAMPLES: 600,
@@ -83,7 +83,7 @@ class FileCacheBackend(CacheBackend):
         """Returns the cached value or None."""
         try:
             filename = os.path.join(self.storage, f"{prefix}_{key}")
-            max_age = PREFIX_MAX_AGE.get(prefix)
+            max_age = PREFIX_MAX_AGE_SECONDS.get(prefix)
             if max_age is not None and time.time() - os.path.getmtime(filename) > max_age:
                 os.remove(filename)
                 return None
@@ -132,7 +132,7 @@ class FileCacheBackend(CacheBackend):
         Reading only removes an expired file when the same query is asked again,
         so without this every one-off search would leave its file behind."""
 
-        max_age = PREFIX_MAX_AGE.get(prefix)
+        max_age = PREFIX_MAX_AGE_SECONDS.get(prefix)
         if max_age is None or time.monotonic() < self.next_cleanup.get(prefix, 0):
             return
 
