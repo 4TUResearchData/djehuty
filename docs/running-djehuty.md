@@ -71,6 +71,10 @@ Redis-compatible keyspace). It is configured in the `cache-backend` node:
 | `deployment` | A namespace so one Valkey can host several deployments without their invalidations colliding. Defaults to `default`. |
 | `ttl` | An optional expiry (seconds) for cache entries. Defaults to off (no expiry), matching the file cache. Setting it (for example `3600`) is recommended when running multiple instances. |
 
+Both cache types keep lists of published datasets for at most 10 minutes, even when
+`ttl` is unset or higher. Saving a draft does not clear those lists; publishing or
+changing a published dataset does.
+
 The Valkey backend is **fail-open**: when Valkey is unreachable, reads go straight
 to the SPARQL store (correct but slower, never stale) and writes still succeed.
 Valkey holds only regenerable cache content, so losing it means a cold cache, never

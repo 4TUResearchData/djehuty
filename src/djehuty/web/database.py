@@ -560,10 +560,30 @@ class SparqlInterface:
             query += rdf.sparql_suffix(order, order_direction, limit, offset)
 
         if use_cache:
-            cache_prefix = f"datasets_{account_uuid}" if account_uuid is not None else "datasets"
+            reads_published_only = (
+                (is_latest or is_published)
+                and collection_uri is None
+                and private_link_id_string is None
+            )
+            if account_uuid is not None:
+                cache_prefix = f"datasets_{account_uuid}"
+            elif reads_published_only:
+                cache_prefix = cache.PUBLISHED_DATASETS
+            else:
+                cache_prefix = "datasets"
             return self.__run_query(query, query, cache_prefix)
 
         return self.__run_query(query)
+
+    def invalidate_all_dataset_caches(self):
+        """Clear every cached dataset query: public lists, drafts and collections.
+
+        Call this when a published dataset changes, after the change is written:
+        a visitor in between would otherwise put the old data back.  When only a
+        draft changes, clear "datasets" instead, so the public lists stay cached."""
+
+        self.cache.invalidate_by_prefix("datasets")
+        self.cache.invalidate_by_prefix(cache.PUBLISHED_DATASETS)
 
     def missing_dois(self):
         """Procedure to retrieve items where a DOI registration went wrong."""
@@ -2826,7 +2846,9 @@ class SparqlInterface:
             },
         )
 
-        if self.__run_logged_query(query):
+        is_published = self.__run_logged_query(query)
+        self.invalidate_all_dataset_caches()
+        if is_published:
             self.cache.invalidate_by_prefix("repository_statistics")
             self.cache.invalidate_by_prefix("reviews")
             self.cache.invalidate_by_prefix(f"datasets_{account_uuid}")
@@ -3116,6 +3138,10 @@ class SparqlInterface:
         self.cache.invalidate_by_prefix("datasets")
 
         results = self.__run_logged_query(query)
+        # Stored on the container, which the published versions share.
+        if container_doi is not None or is_first_online:
+            self.invalidate_all_dataset_caches()
+
         if results:
             if categories and isinstance(categories, list):
                 items = rdf.uris_from_records(categories, "category", "uuid")
@@ -3177,9 +3203,10 @@ class SparqlInterface:
             },
         )
 
-        self.cache.invalidate_by_prefix("datasets")
+        result = self.__run_logged_query(query)
+        self.invalidate_all_dataset_caches()
 
-        return self.__run_logged_query(query)
+        return result
 
     def admin_update_license(
         self,
@@ -3224,7 +3251,7 @@ class SparqlInterface:
         self.cache.invalidate_by_prefix(container_uuid)
         if owner_account_uuid:
             self.cache.invalidate_by_prefix(f"datasets_{owner_account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_all_dataset_caches()
 
         self.log.info(
             "Admin license change success: admin=%s container=%s dataset=%s new_license=%s",
@@ -3343,7 +3370,7 @@ class SparqlInterface:
         self.cache.invalidate_by_prefix(container_uuid)
         if owner_account_uuid:
             self.cache.invalidate_by_prefix(f"datasets_{owner_account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_all_dataset_caches()
 
         self.log.info(
             "Admin retract success: admin=%s container=%s dataset=%s",
@@ -3391,7 +3418,7 @@ class SparqlInterface:
         if owner_account_uuid:
             self.cache.invalidate_by_prefix(f"{owner_account_uuid}_storage")
             self.cache.invalidate_by_prefix(f"datasets_{owner_account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_all_dataset_caches()
 
         self.log.info(
             "Admin remove-files done: admin=%s container=%s dataset=%s removed=%d/%d",
@@ -3457,7 +3484,11 @@ class SparqlInterface:
 
         self.cache.invalidate_by_prefix(f"datasets_{account_uuid}")
         self.cache.invalidate_by_prefix("datasets")
-        return self.__run_query(query)
+        result = self.__run_query(query)
+        # A version number points at a published dataset.
+        if version is not None:
+            self.invalidate_all_dataset_caches()
+        return result
 
     def update_doi_after_publishing(self, item_uuid, item_type, doi):
         """Procedure to update a DOI after it has been published."""
@@ -3466,7 +3497,10 @@ class SparqlInterface:
             "update_doi_after_publishing",
             {"item_uuid": item_uuid, "item_type": item_type, "doi": rdf.escape_string_value(doi)},
         )
-        return self.__run_logged_query(query)
+        result = self.__run_logged_query(query)
+        if item_type == "dataset":
+            self.invalidate_all_dataset_caches()
+        return result
 
     def dataset_update_seen_by_reviewer(self, dataset_uuid):
         """Sets the last_seen_by_reviewer property to the current timestamp."""
