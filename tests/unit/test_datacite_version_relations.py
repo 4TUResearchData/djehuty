@@ -49,3 +49,17 @@ def test_no_version_links_without_a_container_doi():
     }
     root = datacite_tree(parameters)
     assert root.find(f"{NS}relatedIdentifiers") is None
+
+
+def test_the_container_keeps_a_retracted_newest_version():
+    parameters = {
+        "item": {"title": "A dataset", "description": "About it.", "version": 2},
+        "doi": CONTAINER_DOI,
+        "container_doi": CONTAINER_DOI,
+        "highest_version": 3,
+    }
+    root = datacite_tree(parameters)
+
+    links = [element.text for element in root.iter(f"{NS}relatedIdentifier")]
+
+    assert links == [f"{CONTAINER_DOI}.v{number}" for number in (1, 2, 3)]
