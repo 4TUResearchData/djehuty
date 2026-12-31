@@ -5159,17 +5159,16 @@ class WebServer:
                     return self.error_400(request, "Invalid version uuid in selection.",
                                           "InvalidUuid")
 
-            container_doi = value_or_none(
-                self.db.container(container_uuid, use_cache=False), "doi")
-            if not container_doi:
+            container = self.db.container(container_uuid, use_cache=False)
+            if container is None:
                 return self.error_400(
                     request,
-                    "The dataset has no container DOI.",
-                    "MissingContainerDoi")
-            if confirm_doi.strip() != container_doi:
+                    "The dataset could not be found.",
+                    "UnknownContainer")
+            if confirm_doi.strip() != (value_or_none(container, "doi") or container_uuid):
                 return self.error_400(
                     request,
-                    "Confirmation DOI does not match the dataset DOI.",
+                    "The confirmation does not match the dataset.",
                     "ConfirmationMismatch")
 
             admin_account = self.db.account_by_session_token (token)

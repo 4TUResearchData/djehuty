@@ -90,8 +90,8 @@
     <tr><td>Container UUID</td><td id="retract-detail-container-uuid"></td></tr>
   </table>
   <p id="retract-no-container-doi" class="retract-hidden retract-note"><strong>This dataset
-  cannot be retracted.</strong> It is published without a container DOI, which means something is
-  wrong with its record.</p>
+  has no container DOI on record.</strong> You confirm with its container UUID instead. If a
+  container DOI exists at DataCite, it is not updated.</p>
 
   <h3>Versions to retract</h3>
   <table class="corporate-identity-table">
@@ -129,10 +129,10 @@
 
   <p>
     <label for="retract-doi-confirm-input">
-      To confirm, type the dataset (container) DOI:
+      To confirm, type the <span id="retract-confirm-label">dataset (container) DOI</span>:
       <strong id="retract-expected-doi-hint"></strong>
     </label><br>
-    <input type="text" id="retract-doi-confirm-input" placeholder="Type DOI to enable Confirm">
+    <input type="text" id="retract-doi-confirm-input" placeholder="Type it here to enable Confirm">
   </p>
 
   <div class="retract-actions">

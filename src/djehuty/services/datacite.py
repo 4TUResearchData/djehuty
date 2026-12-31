@@ -320,11 +320,12 @@ def sync_after_retract(db, container_uuid, snapshot, plan):
 
     for number, parameters in snapshot.items():
         if parameters is None:
-            warnings.append(f"DataCite: could not read version {number}, its DOI is not hidden.")
+            warnings.append(f"Version {number} DOI was not hidden: version could not be read")
         elif not _retract_doi(parameters["doi"], parameters, container_uuid, number):
-            warnings.append(f"DataCite: could not hide {parameters['doi']}.")
+            warnings.append(f"{parameters['doi']} was not hidden: DataCite update failed")
 
     if not container_doi:
+        warnings.append("DataCite was not updated: no container DOI")
         return warnings
 
     if plan["remaining"]:
@@ -338,13 +339,13 @@ def sync_after_retract(db, container_uuid, snapshot, plan):
             },
         )
         if not refreshed:
-            warnings.append(f"DataCite: could not update {container_doi}.")
+            warnings.append(f"{container_doi} was not updated: DataCite update failed")
     else:
         readable = [number for number, parameters in snapshot.items() if parameters is not None]
         if not readable or not _retract_doi(
             container_doi, snapshot[max(readable)], container_uuid, None
         ):
-            warnings.append(f"DataCite: could not hide {container_doi}.")
+            warnings.append(f"{container_doi} was not hidden: DataCite update failed")
 
     return warnings
 

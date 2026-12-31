@@ -161,8 +161,8 @@ class TestSyncAfterRetract:
         warnings = _sync(server, [1], _plan(selected=[1], remaining=[2, 3]))
 
         assert warnings == [
-            f"DataCite: could not hide {VERSION_DOIS[1]}.",
-            f"DataCite: could not update {CONTAINER_DOI}.",
+            f"{VERSION_DOIS[1]} was not hidden: DataCite update failed",
+            f"{CONTAINER_DOI} was not updated: DataCite update failed",
         ]
 
     def test_failure_is_logged_for_replay(self, server, puts, caplog):
@@ -184,7 +184,7 @@ class TestSyncAfterRetract:
         monkeypatch.setattr(requests, "put", fail)
         warnings = _sync(server, [1], _plan(selected=[1], remaining=[2, 3]))
 
-        assert warnings[0] == f"DataCite: could not hide {VERSION_DOIS[1]}."
+        assert warnings[0] == f"{VERSION_DOIS[1]} was not hidden: DataCite update failed"
         assert len(warnings) == 2
 
     def test_versions_without_a_doi_are_skipped(self, server, puts, monkeypatch):
@@ -203,8 +203,8 @@ class TestSyncAfterRetract:
         warnings = _sync(server, [1], _plan(selected=[1], remaining=[]))
 
         assert warnings == [
-            "DataCite: could not read version 1, its DOI is not hidden.",
-            f"DataCite: could not hide {CONTAINER_DOI}.",
+            "Version 1 DOI was not hidden: version could not be read",
+            f"{CONTAINER_DOI} was not hidden: DataCite update failed",
         ]
         assert puts == []
 
@@ -222,15 +222,18 @@ def test_publish_update_sends_url_and_xml(server, puts):
 class FakeRequest:
     method = "PUT"
 
+    def __init__(self, confirm_doi=CONTAINER_DOI):
+        self.confirm_doi = confirm_doi
+
     def get_json(self):
         return {
             "container_uuid": CONTAINER,
-            "confirm_doi": CONTAINER_DOI,
+            "confirm_doi": self.confirm_doi,
             "version_uuids": [VERSION_UUIDS[1]],
         }
 
 
-def _execute(server, plan, success=True):
+def _execute(server, plan, success=True, confirm_doi=CONTAINER_DOI):
     calls = []
     server.token_from_cookie = lambda request: "token"
     server.default_error_handling = lambda *args: None
@@ -238,7 +241,7 @@ def _execute(server, plan, success=True):
     server.db.account_by_session_token = lambda token: {"uuid": "a"}
     server.db.plan_retract = lambda container, versions: plan
     server.db.admin_retract_dataset = lambda *args, **kwargs: calls.append("retract") or success
-    return WebServer.api_admin_retract_execute(server, FakeRequest()), calls
+    return WebServer.api_admin_retract_execute(server, FakeRequest(confirm_doi)), calls
 
 
 class TestExecuteEndpoint:
@@ -288,22 +291,37 @@ class TestExecuteEndpoint:
         assert puts == []
 
     @pytest.mark.parametrize(
-        ("container", "code"),
+        ("container", "confirm_doi", "code"),
         [
-            (None, "MissingContainerDoi"),
-            ({}, "MissingContainerDoi"),
-            ({"doi": "10.4121/other"}, "ConfirmationMismatch"),
+            (None, CONTAINER, "UnknownContainer"),
+            ({}, CONTAINER_DOI, "ConfirmationMismatch"),
+            ({"doi": "10.4121/other"}, CONTAINER_DOI, "ConfirmationMismatch"),
+            ({"doi": CONTAINER_DOI}, CONTAINER, "ConfirmationMismatch"),
         ],
     )
-    def test_container_doi_must_exist_and_match(self, server, puts, container, code):
+    def test_wrong_confirmation_is_refused(self, server, puts, container, confirm_doi, code):
         server.db.container = lambda uuid, **_: container
         server.error_400 = lambda request, message, code: SimpleNamespace(code=code)
 
-        response, calls = _execute(server, _plan(selected=[1], remaining=[2, 3]))
+        response, calls = _execute(
+            server, _plan(selected=[1], remaining=[2, 3]), confirm_doi=confirm_doi
+        )
 
         assert response.code == code
         assert calls == []
         assert puts == []
+
+    def test_uuid_confirms_a_dataset_without_a_container_doi(self, server, puts):
+        server.db.container = lambda uuid, **_: {}
+        response, calls = _execute(
+            server, _plan(selected=[1], remaining=[2, 3]), confirm_doi=CONTAINER
+        )
+
+        assert calls == ["retract"]
+        assert [(doi, a["event"]) for doi, a in puts] == [(VERSION_DOIS[1], "hide")]
+        assert json.loads(response.get_data())["warnings"] == [
+            "DataCite was not updated: no container DOI"
+        ]
 
     def test_refused_retract_never_reaches_datacite(self, server, puts):
         def refuse(container, versions):

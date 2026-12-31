@@ -18,6 +18,10 @@ jQuery(document).ready(function () {
         }).get();
     }
 
+    function confirmation_text (d) {
+        return d.container_doi || d.container_uuid;
+    }
+
     function plan_lines (plan) {
         var lines = [];
         lines.push("Remove " + plan.retracted.map(function (n) { return "v" + n; }).join(", ") +
@@ -37,7 +41,7 @@ jQuery(document).ready(function () {
     function refresh_selection () {
         var button = jQuery("#retract-preview-button");
         jQuery("#retract-selection-error").addClass("retract-hidden");
-        if (selected_uuids ().length === 0 || !selected_dataset.container_doi) {
+        if (selected_uuids ().length === 0) {
             button.addClass("disabled");
         } else {
             button.removeClass("disabled");
@@ -95,7 +99,8 @@ jQuery(document).ready(function () {
         for (var i = 0; i < lines.length; i++) {
             jQuery("#retract-summary-list").append(jQuery("<li>").html(lines[i]));
         }
-        jQuery("#retract-expected-doi-hint").text(d.container_doi || "");
+        jQuery("#retract-confirm-label").text(d.container_doi ? "dataset (container) DOI" : "container UUID");
+        jQuery("#retract-expected-doi-hint").text(confirmation_text (d));
         jQuery("#retract-doi-confirm-input").val("");
         jQuery("#retract-confirm-button").addClass("disabled");
     }
@@ -193,7 +198,7 @@ jQuery(document).ready(function () {
     jQuery("#retract-doi-confirm-input").on("input", function () {
         if (!selected_dataset) { return; }
         var typed    = jQuery(this).val().trim();
-        var expected = (selected_dataset.container_doi || "").trim();
+        var expected = confirmation_text (selected_dataset).trim();
         if (typed && typed === expected) {
             jQuery("#retract-confirm-button").removeClass("disabled");
         } else {

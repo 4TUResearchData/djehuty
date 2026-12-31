@@ -5,7 +5,7 @@ Page object for the admin retract page
 The page is a three-step flow:
     Step 1 - Search and select a published dataset.
     Step 2 - Tick the versions to retract.
-    Step 3 - Review the plan, type the container DOI to enable Confirm,
+    Step 3 - Review the plan, type the container DOI (or UUID without one) to enable Confirm,
              then retract.
 """
 
