@@ -585,6 +585,18 @@ class SparqlInterface:
         self.cache.invalidate_by_prefix("datasets")
         self.cache.invalidate_by_prefix(cache.PUBLISHED_DATASETS)
 
+    def invalidate_all_collection_caches(self):
+        """The counterpart of 'invalidate_all_dataset_caches' for collections."""
+
+        self.cache.invalidate_by_prefix("collections")
+        self.cache.invalidate_by_prefix(cache.PUBLISHED_COLLECTIONS)
+
+    def invalidate_all_physical_sample_caches(self):
+        """The counterpart of 'invalidate_all_dataset_caches' for physical samples."""
+
+        self.cache.invalidate_by_prefix("physical-samples")
+        self.cache.invalidate_by_prefix(cache.PUBLISHED_PHYSICAL_SAMPLES)
+
     def missing_dois(self):
         """Procedure to retrieve items where a DOI registration went wrong."""
         query = self.__query_from_template("missing_dois")
@@ -1262,9 +1274,13 @@ class SparqlInterface:
         query += rdf.sparql_suffix(order, order_direction, limit, offset)
 
         if use_cache:
-            cache_prefix = (
-                f"collections_{account_uuid}" if account_uuid is not None else "collections"
-            )
+            reads_published_only = (is_latest or is_published) and private_link_id_string is None
+            if account_uuid is not None:
+                cache_prefix = f"collections_{account_uuid}"
+            elif reads_published_only:
+                cache_prefix = cache.PUBLISHED_COLLECTIONS
+            else:
+                cache_prefix = "collections"
             return self.__run_query(query, query, cache_prefix)
 
         return self.__run_query(query)
@@ -2719,7 +2735,9 @@ class SparqlInterface:
             },
         )
 
-        return bool(self.__run_logged_query(query))
+        is_published = bool(self.__run_logged_query(query))
+        self.invalidate_all_collection_caches()
+        return is_published
 
     def create_draft_from_published_collection(self, container_uuid):
         """Procedure to copy a published collection as draft in its container."""
@@ -3500,6 +3518,10 @@ class SparqlInterface:
         result = self.__run_logged_query(query)
         if item_type == "dataset":
             self.invalidate_all_dataset_caches()
+        elif item_type == "collection":
+            self.invalidate_all_collection_caches()
+        elif item_type == "physical-sample":
+            self.invalidate_all_physical_sample_caches()
         return result
 
     def dataset_update_seen_by_reviewer(self, dataset_uuid):
@@ -3746,6 +3768,9 @@ class SparqlInterface:
         self.cache.invalidate_by_prefix("collections")
 
         results = self.__run_logged_query(query)
+        if container_doi is not None or is_first_online:
+            self.invalidate_all_collection_caches()
+
         if results and categories:
             items = rdf.uris_from_records(categories, "category")
             self.update_item_list(collection_uuid, account_uuid, items, "categories")
@@ -3951,11 +3976,17 @@ class SparqlInterface:
         query += rdf.sparql_suffix(order, order_direction, limit, offset)
 
         if use_cache:
-            cache_prefix = (
-                f"physical-samples_{account_uuid}"
-                if account_uuid is not None
-                else "physical-samples"
+            reads_published_only = (
+                (is_latest or is_published)
+                and collection_uri is None
+                and private_link_id_string is None
             )
+            if account_uuid is not None:
+                cache_prefix = f"physical-samples_{account_uuid}"
+            elif reads_published_only:
+                cache_prefix = cache.PUBLISHED_PHYSICAL_SAMPLES
+            else:
+                cache_prefix = "physical-samples"
             return self.__run_query(query, query, cache_prefix)
 
         return self.__run_query(query)
@@ -4072,11 +4103,12 @@ class SparqlInterface:
             },
         )
 
-        if self.__run_logged_query(query):
+        is_published = self.__run_logged_query(query)
+        self.invalidate_all_physical_sample_caches()
+        if is_published:
             self.cache.invalidate_by_prefix("repository_statistics")
             self.cache.invalidate_by_prefix("reviews")
             self.cache.invalidate_by_prefix(f"physical-samples_{account_uuid}")
-            self.cache.invalidate_by_prefix("physical-samples")
             if not self.__physical_sample_is_published(container_uuid, sample_uuid):
                 self.log.error(
                     "Publishing physical sample %s did not change its state.", container_uuid

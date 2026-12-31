@@ -13,9 +13,16 @@ import os
 import time
 
 PUBLISHED_DATASETS = "published-datasets"
+PUBLISHED_COLLECTIONS = "published-collections"
+PUBLISHED_PHYSICAL_SAMPLES = "published-physical-samples"
 
-# whether embargo has ended depends on the time, so no change announces it.
-PREFIX_MAX_AGE = {PUBLISHED_DATASETS: 600}
+# An embargo ends with time, not with a write, so nothing clears the cache then
+# The limit also ends any outdated result that was cached during a change
+PREFIX_MAX_AGE = {
+    PUBLISHED_DATASETS: 600,
+    PUBLISHED_COLLECTIONS: 600,
+    PUBLISHED_PHYSICAL_SAMPLES: 600,
+}
 
 
 class CacheBackend:

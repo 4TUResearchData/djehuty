@@ -14,7 +14,13 @@ from types import SimpleNamespace
 import fakeredis
 import pytest
 
-from djehuty.web.cache import PREFIX_MAX_AGE, PUBLISHED_DATASETS, FileCacheBackend
+from djehuty.web.cache import (
+    PREFIX_MAX_AGE,
+    PUBLISHED_COLLECTIONS,
+    PUBLISHED_DATASETS,
+    PUBLISHED_PHYSICAL_SAMPLES,
+    FileCacheBackend,
+)
 from djehuty.web.cache_valkey import ValkeyCacheBackend
 
 
@@ -157,14 +163,22 @@ def test_invalidate_all_clears_everything(backend):
     assert backend.cached_value("collections", c_key) is None
 
 
-def test_draft_changes_leave_published_datasets_cached(backend):
+@pytest.mark.parametrize(
+    ("drafts", "published"),
+    [
+        ("datasets", PUBLISHED_DATASETS),
+        ("collections", PUBLISHED_COLLECTIONS),
+        ("physical-samples", PUBLISHED_PHYSICAL_SAMPLES),
+    ],
+)
+def test_draft_changes_leave_published_records_cached(backend, drafts, published):
     key = backend.make_key("public-list")
-    backend.cache_value(PUBLISHED_DATASETS, key, {"v": "public"})
-    backend.invalidate_by_prefix("datasets")
-    assert backend.cached_value(PUBLISHED_DATASETS, key) == {"v": "public"}
+    backend.cache_value(published, key, {"v": "public"})
+    backend.invalidate_by_prefix(drafts)
+    assert backend.cached_value(published, key) == {"v": "public"}
 
-    backend.invalidate_by_prefix(PUBLISHED_DATASETS)
-    assert backend.cached_value(PUBLISHED_DATASETS, key) is None
+    backend.invalidate_by_prefix(published)
+    assert backend.cached_value(published, key) is None
 
 
 def test_file_backend_expires_published_datasets(tmp_path):
