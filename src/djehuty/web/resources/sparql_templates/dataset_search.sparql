@@ -33,7 +33,7 @@ WHERE {
     {%- endfor %}
     {%- if return_count %}
     {%- elif order == "title" %}
-    BIND(LCASE(SUBSTR(REPLACE(STR(?title), "^\\s+", ""), 1, 200)) AS ?sort_option)
+    BIND(STR(LCASE(SUBSTR(REPLACE(STR(?title), "^\\s+", ""), 1, 200))) AS ?sort_option)
     {%- else %}
     OPTIONAL { {{sort_path}} ?sort_option . }
     {%- endif %}
