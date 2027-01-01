@@ -2,6 +2,7 @@ const enable_subcategories = true;
 const page_size = 100;
 const max_parameter_length = 255;
 let filter_info = {};
+let search_request = null;
 
 class PagePreferences {
     constructor() {
@@ -227,7 +228,10 @@ function toggle_sort_by(sort_by) {
     }
 
     jQuery('#sort-by').val(sort_by);
-    sort_search_results(sort_by);
+
+    if (is_collection_search(parse_url_params())) {
+        sort_search_results(sort_by);
+    }
 
     let page_preferences = new PagePreferences();
     page_preferences.save("sort_by", sort_by);
@@ -469,6 +473,11 @@ function register_event_handlers() {
     jQuery('#sort-by').change(function() {
         let sort_by = jQuery('#sort-by').val();
         toggle_sort_by(sort_by);
+
+        let url = new URL(window.location.href);
+        url.searchParams.delete("page");
+        window.history.replaceState(null, "", url);
+        load_search_results();
     });
 }
 
@@ -571,6 +580,10 @@ function load_search_filters_from_url() {
     }
 }
 
+function is_collection_search(url_params) {
+    return url_params["datatypes"] === "collection";
+}
+
 function load_search_results() {
     let api_collection_url = "/v2/collections/search";
     let api_dataset_url    = "/v3/datasets/search";
@@ -620,12 +633,16 @@ function load_search_results() {
         }
     }
 
-    if ("datatypes" in url_params && url_params["datatypes"] === "collection") {
+    if (is_collection_search(url_params)) {
         target_api_url = api_collection_url;
     } else {
         target_api_url = api_dataset_url;
         request_params["item_type"] = url_params["datatypes"];
     }
+
+    let sort_by = jQuery("#sort-by").val();
+    request_params["order"] = sort_by.startsWith("title_") ? "title" : "timeline_posted";
+    request_params["order_direction"] = sort_by.endsWith("_asc") ? "asc" : "desc";
 
     if ("searchscope" in url_params && typeof(url_params["searchscope"]) === "string" && url_params["searchscope"].length > 0) {
         request_params["search_scope"] = _split_comma_separated_string(url_params["searchscope"]);
@@ -686,10 +703,14 @@ function load_search_results() {
     request_params["is_latest"] = 1;
     request_params["page"] = "page" in url_params ? url_params["page"] : 1;
 
+    if (search_request !== null) {
+        search_request.abort();
+    }
+
     jQuery("#search-loader").show();
     jQuery("#search-error").hide();
 
-    jQuery.ajax({
+    search_request = jQuery.ajax({
         url:         target_api_url,
         type:        "POST",
         contentType: "application/json",
@@ -713,6 +734,7 @@ function load_search_results() {
             jQuery("#search-error").show();
         }
     }).fail(function (jqXHR, status, error) {
+        if (status === "abort") { return; }
         let error_message = `Failed to get search results` +
                             `<br><br>status: ${status}` +
                             `<br>reason: ${error}`;
@@ -750,7 +772,7 @@ function render_search_results(data, page_number) {
             preview_thumb = item.thumb;
         }
 
-        let posted_date = item.timeline.posted;
+        let posted_date = item.timeline.posted || "unknown date";
         if (posted_date.includes("T")) {
             posted_date = posted_date.split("T")[0];
         }
@@ -883,7 +905,6 @@ function sort_search_results(sort_by) {
             } else if (sort_by.startsWith("title_")) {
                 keyA = jQuery(a).children("td").eq(0).text();
                 keyB = jQuery(b).children("td").eq(0).text();
-                // Sometimes, the title has leading/trailing spaces.
                 keyA = keyA.trim().toLowerCase();
                 keyB = keyB.trim().toLowerCase();
             }
@@ -912,8 +933,8 @@ function sort_search_results(sort_by) {
             let keyB = null;
 
             if (sort_by.startsWith("date_")) {
-                keyA = jQuery(a).children("div").eq(2).text();
-                keyB = jQuery(b).children("div").eq(2).text();
+                keyA = jQuery(a).find(".tile-date").text();
+                keyB = jQuery(b).find(".tile-date").text();
                 keyA = keyA.split(" ").pop();
                 keyB = keyB.split(" ").pop();
                 keyA = new Date(keyA);
@@ -921,7 +942,6 @@ function sort_search_results(sort_by) {
             } else if (sort_by.startsWith("title_")) {
                 keyA = jQuery(a).children("div").eq(1).text();
                 keyB = jQuery(b).children("div").eq(1).text();
-                // Sometimes, the title has leading/trailing spaces.
                 keyA = keyA.trim().toLowerCase();
                 keyB = keyB.trim().toLowerCase();
             }

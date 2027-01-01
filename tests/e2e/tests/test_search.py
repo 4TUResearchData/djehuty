@@ -224,6 +224,36 @@ class TestSearchSort:
 
         assert search.get_tile_count() > 0
 
+    @pytest.mark.parametrize(
+        ("option", "order", "direction"),
+        [
+            ("date_asc", "timeline_posted", "asc"),
+            ("title_asc", "title", "asc"),
+            ("title_dsc", "title", "desc"),
+        ],
+    )
+    def test_sort_asks_the_server_for_the_first_page(
+        self, page: Page, screenshot, option, order, direction
+    ):
+        """Changing the order should start at page 1 of the newly sorted results."""
+        search = SearchPage(page)
+        search.navigate("/search?page=2")
+        search.wait_for_results()
+
+        with page.expect_response(lambda r: r.url.endswith("/v3/datasets/search")) as response:
+            search.select_sort(option)
+        search.wait_for_results()
+        screenshot(page, f"sorted-by-server-{option}")
+
+        body = response.value.request.post_data_json
+        assert (body["order"], body["order_direction"], body["page"]) == (order, direction, 1)
+        assert "page=" not in page.url
+
+        shown = [title.strip() for title in page.locator(".tile-title").all_inner_texts()]
+        assert shown == [record["title"].strip() for record in response.value.json()]
+        if order == "title":
+            assert shown == sorted(shown, key=str.lower, reverse=direction == "desc")
+
     def test_default_sort_is_date_new_first(self, page: Page, screenshot):
         """The default selected sort option should be 'Date (New First)'."""
         search = SearchPage(page)
