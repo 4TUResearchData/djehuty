@@ -76,14 +76,8 @@ def _resolve_readable(db, dataset_id, account):
 
 def _build_search_query(search_for, search_operator, search_scope):
     """Build a structured query and plain-text values for v3 dataset search."""
-    if search_for is None:
-        return None, None
-
-    search_for = search_for.strip()
-    if not search_for:
-        return None, None
-
-    search_for_raw = html_to_plaintext(search_for)
+    search_for = (search_for or "").strip()
+    search_for_raw = html_to_plaintext(search_for) if search_for else None
     search_tokens = re.findall(r'[^" ]+|"[^"]+"|\([^)]+\)', search_for)
     search_tokens = [token.strip('"') for token in search_tokens]
 

@@ -459,9 +459,12 @@ def test_build_search_query_supports_strings_and_quoted_phrases():
     )
 
 
-def test_build_search_query_ignores_empty_searches():
+def test_build_search_query_has_no_words_for_empty_searches():
     for search_for in (None, "", "   "):
-        assert _build_search_query(search_for, "AND", ["title"]) == (None, None)
+        assert _build_search_query(search_for, "AND", ["title"]) == (
+            {"operator": "AND", "search_for": [], "scope": ["title"]},
+            None,
+        )
 
 
 def test_datasets_search_rejects_list_search_input():
@@ -474,15 +477,13 @@ def test_datasets_search_rejects_list_search_input():
     assert not any(call[0] == "datasets" for call in db.calls)
 
 
-def test_datasets_search_none_term_stays_none():
-    # No search term → no full-text filter; must not become an empty structure
-    # that would filter everything out.
+def test_datasets_search_without_term_searches_for_no_words():
     db = _SearchDB()
     client = TestClient(create_app(db))
     resp = client.post("/v3/datasets/search", json={"limit": 10})
     assert resp.status_code == 200
     _, _, kwargs = _last_call(db, "datasets")
-    assert kwargs.get("search_for") is None
+    assert kwargs.get("search_for") == {"operator": "OR", "search_for": [], "scope": None}
     assert kwargs.get("search_for_raw") is None
     assert kwargs.get("is_latest") is None
 
