@@ -1392,9 +1392,13 @@ class SparqlInterface:
                 "filters": filters,
                 "is_latest": is_latest,
                 "is_published": is_published,
+                "order": order,
                 "private_link_id_string": private_link_id_string,
+                "sort_direction": "ASC" if (order_direction or "").lower() == "asc" else "DESC",
             },
         )
+        if order in ("title", "timeline_posted"):
+            order = None
         query += rdf.sparql_suffix(order, order_direction, limit, offset)
 
         if use_cache:

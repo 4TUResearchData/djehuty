@@ -229,10 +229,6 @@ function toggle_sort_by(sort_by) {
 
     jQuery('#sort-by').val(sort_by);
 
-    if (is_collection_search(parse_url_params())) {
-        sort_search_results(sort_by);
-    }
-
     let page_preferences = new PagePreferences();
     page_preferences.save("sort_by", sort_by);
 }
@@ -580,10 +576,6 @@ function load_search_filters_from_url() {
     }
 }
 
-function is_collection_search(url_params) {
-    return url_params["datatypes"] === "collection";
-}
-
 function load_search_results() {
     let api_collection_url = "/v2/collections/search";
     let api_dataset_url    = "/v3/datasets/search";
@@ -633,7 +625,7 @@ function load_search_results() {
         }
     }
 
-    if (is_collection_search(url_params)) {
+    if ("datatypes" in url_params && url_params["datatypes"] === "collection") {
         target_api_url = api_collection_url;
     } else {
         target_api_url = api_dataset_url;
@@ -808,7 +800,6 @@ function render_search_results(data, page_number) {
     jQuery(".search-results-pager").html(html_pager);
 
     update_search_results_count(data, page_number);
-    // Sort the search results by the selected sort_by.
     load_search_preferences();
 }
 
@@ -884,79 +875,6 @@ function load_search_preferences() {
     } else {
         toggle_sort_by("date_dsc");
     }
-}
-
-function sort_search_results(sort_by) {
-    let search_results_list = jQuery(".corporate-identity-table");
-    // the first <tr> is the header row, so find the second <tr>
-    let list_items = search_results_list.find("tr:gt(0)").get();
-
-    try {
-        list_items.sort(function(a, b) {
-            // title: column 1, date: column 2
-            let keyA = null;
-            let keyB = null;
-
-            if (sort_by.startsWith("date_")) {
-                keyA = jQuery(a).children("td").eq(1).text();
-                keyB = jQuery(b).children("td").eq(1).text();
-                keyA = new Date(keyA);
-                keyB = new Date(keyB);
-            } else if (sort_by.startsWith("title_")) {
-                keyA = jQuery(a).children("td").eq(0).text();
-                keyB = jQuery(b).children("td").eq(0).text();
-                keyA = keyA.trim().toLowerCase();
-                keyB = keyB.trim().toLowerCase();
-            }
-            if (keyA < keyB) return -1;
-            if (keyA > keyB) return 1;
-            return 0;
-        });
-
-        if (sort_by.endsWith("_dsc")) {
-            list_items.reverse();
-        }
-        jQuery.each(list_items, function(i, row) {
-            search_results_list.append(row);
-        });
-    } catch (error) {}
-
-    //
-    // Sort the tile view
-    //
-    let search_results_tiles = jQuery("#search-results-tile-view");
-    let tile_items = search_results_tiles.find(".tile-item").get();
-
-    try {
-        tile_items.sort(function(a, b) {
-            let keyA = null;
-            let keyB = null;
-
-            if (sort_by.startsWith("date_")) {
-                keyA = jQuery(a).find(".tile-date").text();
-                keyB = jQuery(b).find(".tile-date").text();
-                keyA = keyA.split(" ").pop();
-                keyB = keyB.split(" ").pop();
-                keyA = new Date(keyA);
-                keyB = new Date(keyB);
-            } else if (sort_by.startsWith("title_")) {
-                keyA = jQuery(a).children("div").eq(1).text();
-                keyB = jQuery(b).children("div").eq(1).text();
-                keyA = keyA.trim().toLowerCase();
-                keyB = keyB.trim().toLowerCase();
-            }
-            if (keyA < keyB) return -1;
-            if (keyA > keyB) return 1;
-            return 0;
-        });
-
-        if (sort_by.endsWith("_dsc")) {
-            tile_items.reverse();
-        }
-        jQuery.each(tile_items, function(i, tile) {
-            search_results_tiles.append(tile);
-        });
-    } catch (error) {}
 }
 
 function trim_single_word(word) {

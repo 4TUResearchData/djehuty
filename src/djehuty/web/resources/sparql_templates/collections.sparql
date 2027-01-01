@@ -103,4 +103,9 @@ FILTER (?account = <account:{{account_uuid}}>)
 {%- endif %}
 {% if filters is not none %}{{ filters | safe }}{% endif %}
 }
+{%- if order == "title" %}
+ORDER BY DESC(BOUND(?title)) {{sort_direction}}(STR(LCASE(SUBSTR(REPLACE(STR(COALESCE(?title, "")), "^\\s+", ""), 1, 200)))) ?uuid
+{%- elif order == "timeline_posted" %}
+ORDER BY DESC(BOUND(?timeline_posted)) {{sort_direction}}(?timeline_posted) ?uuid
+{%- endif %}
 {% endblock %}

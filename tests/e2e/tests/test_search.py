@@ -232,18 +232,26 @@ class TestSearchSort:
             ("title_dsc", "title", "desc"),
         ],
     )
+    @pytest.mark.parametrize(
+        ("path", "endpoint"),
+        [
+            ("/search?page=2", "/v3/datasets/search"),
+            ("/search?datatypes=collection&page=2", "/v2/collections/search"),
+        ],
+        ids=["datasets", "collections"],
+    )
     def test_sort_asks_the_server_for_the_first_page(
-        self, page: Page, screenshot, option, order, direction
+        self, page: Page, screenshot, path, endpoint, option, order, direction
     ):
         """Changing the order should start at page 1 of the newly sorted results."""
         search = SearchPage(page)
-        search.navigate("/search?page=2")
+        search.navigate(path)
         search.wait_for_results()
 
-        with page.expect_response(lambda r: r.url.endswith("/v3/datasets/search")) as response:
+        with page.expect_response(lambda r: r.url.endswith(endpoint)) as response:
             search.select_sort(option)
         search.wait_for_results()
-        screenshot(page, f"sorted-by-server-{option}")
+        screenshot(page, f"sorted-by-server-{endpoint.split('/')[2]}-{option}")
 
         body = response.value.request.post_data_json
         assert (body["order"], body["order_direction"], body["page"]) == (order, direction, 1)
