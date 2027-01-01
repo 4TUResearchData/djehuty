@@ -31,6 +31,9 @@ SELECT DISTINCT ?account_uuid ?citation ?confidential_reason ?container_uuid
                 ?requested_codecheck
 {%endif%}
 WHERE {
+  {%- if dataset_uris is not none %}
+  VALUES ?dataset { {% for uri in dataset_uris %}<{{uri}}> {% endfor %}}
+  {%- endif %}
   GRAPH <{{state_graph}}> {
     ?container_uri      rdf:type                  djht:DatasetContainer .
     OPTIONAL { ?container_uri djht:dataset_id     ?dataset_id . }

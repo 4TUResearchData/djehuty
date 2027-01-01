@@ -1,0 +1,62 @@
+{% extends "prefixes.sparql" %}
+{#- Sorts in a subquery: Virtuoso refuses to sort when OFFSET + LIMIT > 10000. #}
+{% block query %}
+{%- if return_count %}
+SELECT (COUNT(DISTINCT ?dataset) AS ?datasets)
+{%- else %}
+SELECT ?dataset ?sort_value WHERE { {
+SELECT ?dataset (MAX(?sort_option) AS ?sort_value) (MAX(?has_option) AS ?has_value)
+{%- endif %}
+WHERE {
+  GRAPH <{{state_graph}}> {
+    ?container_uri      rdf:type                  djht:DatasetContainer .
+    {%- if is_latest %}
+    ?container_uri      djht:latest_published_version ?dataset .
+    {%- else %}
+    ?container_uri      djht:published_versions/rdf:rest*/rdf:first ?dataset .
+    {%- endif %}
+    ?container_uri      djht:account              ?account .
+    ?dataset            djht:title                ?title .
+    {%- if text_matches %}
+    {% for path, condition in text_matches %}
+    {%- if not loop.first %} UNION {% endif -%}
+    { ?dataset {{path}} ?text . FILTER ({{condition | safe}}) }
+    {%- endfor %}
+    {%- endif %}
+    {%- if categories is not none %}
+    ?dataset            djht:categories/rdf:rest*/rdf:first ?category .
+    ?category           djht:id                   ?category_id .
+    ?category           djht:parent_id            ?parent_category_id .
+    {%- endif %}
+    {%- for name, path in filter_columns %}
+    OPTIONAL { {{path}} ?{{name}} . }
+    {%- endfor %}
+    {%- if return_count %}
+    {%- elif order == "title" %}
+    BIND(LCASE(SUBSTR(REPLACE(STR(?title), "^\\s+", ""), 1, 200)) AS ?sort_option)
+    {%- else %}
+    OPTIONAL { {{sort_path}} ?sort_option . }
+    {%- endif %}
+    {%- if not return_count %}
+    BIND(IF(BOUND(?sort_option), 1, 0) AS ?has_option)
+    {%- endif %}
+    {%- if is_deleted is not none %}
+    OPTIONAL { ?dataset djht:is_deleted           ?is_deleted_tmp . }
+    BIND(COALESCE(?is_deleted_tmp, "false"^^xsd:boolean) AS ?is_deleted)
+    {%- endif %}
+  }
+{%- if is_deleted is not none %}
+FILTER (?is_deleted = "{{ 'true' if is_deleted else 'false' }}"^^xsd:boolean)
+{%- endif %}
+{{ filters | safe }}
+}
+{%- if not return_count %}
+GROUP BY ?dataset
+ORDER BY DESC(?has_value) {{sort_direction}}(?sort_value) ?dataset
+} FILTER (BOUND(?dataset)) }
+LIMIT {{limit}}
+{%- if offset is not none %}
+OFFSET {{offset}}
+{%- endif %}
+{%- endif %}
+{% endblock %}
