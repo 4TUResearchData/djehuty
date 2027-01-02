@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from djehuty.api.exceptions import register_exception_handlers
 from djehuty.api.v2.router import router as v2_router
 from djehuty.api.v3.router import router as v3_router
+from djehuty.views.my.router import router as my_router
 from djehuty.views.rendering import register_views_exception_handlers
 from djehuty.views.review import router as review_router
 from djehuty.web.config import config
@@ -22,6 +23,7 @@ from djehuty.web.config import config
 # selector, the per-version docs pages, and the per-version schemas. Adding a
 # version (or retiring one) is a one-line change here plus its router include.
 API_VERSIONS = ["v2", "v3"]
+SCHEMA_SECTIONS = ["my", *API_VERSIONS]
 
 _SWAGGER_HTML = """<!DOCTYPE html>
 <html lang="en">
@@ -102,8 +104,8 @@ curl {base_url}/v2/articles
 
 ## Authentication
 
-Protected endpoints in both **v2** and **v3** need an API token in the
-`Authorization` header. Both of these forms are accepted:
+Protected endpoints in **v2** and **v3**, and the pages under **my**, need an API
+token in the `Authorization` header. Both of these forms are accepted:
 
 ```
 Authorization: token YOUR_TOKEN
@@ -128,6 +130,7 @@ curl -H "Authorization: token YOUR_TOKEN" {base_url}/v3/profile
 
 When this reference is opened on a running instance, the **Authorize** button
 (the lock) also lets you paste a token and try requests from the page directly.
+If you are signed in on that instance, your own session is used instead.
 """
 
 _BAD_REQUEST_RESPONSE = {
@@ -188,11 +191,11 @@ def create_app(db, email=None, base_url=None) -> FastAPI:
     # "all"); bookmarkable per-version docs at /api/docs/<version>.
     @app.get("/api/docs", include_in_schema=False)
     def swagger_ui() -> HTMLResponse:
-        urls = [{"url": f"/api/openapi/{v}.json", "name": v} for v in reversed(API_VERSIONS)]
+        urls = [{"url": f"/api/openapi/{v}.json", "name": v} for v in reversed(SCHEMA_SECTIONS)]
         urls.append({"url": "/api/openapi.json", "name": "all"})
         return HTMLResponse(swagger_html(urls, API_VERSIONS[-1]))
 
-    for _version in API_VERSIONS:
+    for _version in SCHEMA_SECTIONS:
         _register_version_docs(app, _version)
 
     app.add_middleware(
@@ -207,6 +210,7 @@ def create_app(db, email=None, base_url=None) -> FastAPI:
     app.include_router(v2_router)
     app.include_router(v3_router)
     app.include_router(review_router)
+    app.include_router(my_router)
     register_views_exception_handlers(app)
     _install_openapi_override(app)
     return app

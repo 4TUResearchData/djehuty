@@ -12,7 +12,7 @@ import re
 import pytest
 
 from djehuty.api.export_openapi import build_documents, write_documents, write_index
-from djehuty.application import API_VERSIONS, create_app
+from djehuty.application import SCHEMA_SECTIONS, create_app
 from djehuty.web.config import config
 
 SERVER_URL = "https://example.org"
@@ -23,7 +23,7 @@ def _description(app):
 
 
 def _stems():
-    return {"swagger", *(f"swagger-{version}" for version in API_VERSIONS)}
+    return {"swagger", *(f"swagger-{version}" for version in SCHEMA_SECTIONS)}
 
 
 def _index_urls(out_dir):
@@ -60,7 +60,7 @@ def test_documents_cover_the_combined_schema_and_every_version(documents):
 
 
 def test_each_version_document_holds_only_that_version(documents):
-    for version in API_VERSIONS:
+    for version in SCHEMA_SECTIONS:
         paths = documents[f"swagger-{version}"]["paths"]
         assert paths, f"no paths were kept for {version}"
         assert all(path.startswith(f"/{version}") for path in paths)
@@ -70,7 +70,7 @@ def test_version_documents_are_strict_subsets_of_the_combined_one(documents):
     # A filter that matched everything (an "/v" prefix, say) would still pass
     # the per-version check above, so also assert something was left out.
     combined = set(documents["swagger"]["paths"])
-    for version in API_VERSIONS:
+    for version in SCHEMA_SECTIONS:
         assert set(documents[f"swagger-{version}"]["paths"]) < combined
 
 
@@ -103,7 +103,7 @@ def test_written_documents_are_valid_openapi_json(exported):
 
 
 def test_index_offers_every_version_and_the_combined_schema(exported):
-    expected = {"swagger.json", *(f"swagger-{version}.json" for version in API_VERSIONS)}
+    expected = {"swagger.json", *(f"swagger-{version}.json" for version in SCHEMA_SECTIONS)}
     assert set(_index_urls(exported)) == expected
 
 

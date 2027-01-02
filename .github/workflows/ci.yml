@@ -37,6 +37,7 @@ jobs:
           - collections
           - profile
           - dashboard
+          - my
           - search
           - git
           - citation

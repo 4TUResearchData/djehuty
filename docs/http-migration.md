@@ -141,7 +141,7 @@ Each group is one PR and one toggle. Approximate route counts from the legacy UR
 | `public-ui`      | `/`, `/portal`, `/browse`, `/robots.txt`, `/sitemap.xml`, `/theme/`, `/categories/`, `/category`, `/institutions/`, `/authors/`, `/search`, `/opendap_to_doi`, `/feedback`, `/data_access_request` | ~15 | `ui_home`, `ui_categories`, ... |
 | `datasets-ui`    | `/datasets/`, `/articles/`, `/private_datasets/`                     |    ~9  | `ui_dataset`, `ui_private_dataset` |
 | `collections-ui` | `/collections/`, `/private_collections/`                            |    ~5  | `ui_collection`, `ui_private_collection` |
-| `my`             | `/my/`                                                               |   ~25  | `ui_my_*`        |
+| `my`             | `/my/`                                                               | ~32 | `ui_my_*` |
 | `admin`          | `/admin/`                                                            |   ~23  | `ui_admin_*`     |
 | `review`         | `/review/`                                                           |     5  | `ui_review_*`    |
 | `exports`        | `/export`, `/ndownloader`, `/file`                                  |    ~4  | export/download handlers |
@@ -149,7 +149,7 @@ Each group is one PR and one toggle. Approximate route counts from the legacy UR
 | `misc`           | `/account`, leftovers                                                |    ~2  | misc            |
 
 The API and public-ui groups are largely done on `refact/fastapi`. The heavy remaining
-work is `my` and `admin`.
+work is `admin`.
 
 ## Branch and PR structure
 
@@ -182,7 +182,8 @@ Rules of the road:
 - Each group PR = the new router(s) + register the group in the dispatcher + tests.
 - **Porting a group starts with two artifacts, made before writing any code:**
   1. **A side-effect catalog.** For each legacy handler in the group, including its
-     private helpers, list every `db.*` write, cache invalidation, and e-mail send.
+     private helpers, list every `db.*` write, cache invalidation, e-mail send, and
+     audit log entry.
      The port must reproduce each row or consciously defer it with a note. Watch
      for calls to `db` methods that do not exist — nothing fails until the endpoint
      is actually exercised, so audit before porting, not after. The catalog is

@@ -12,10 +12,10 @@ from djehuty.api.v3.physical_samples._shared import (
     ERR_NOT_FOUND,
     ERR_VALIDATION,
     PhysicalSampleId,
-    _account_can_use_igsn,
     _category_list_from_request_input,
     _resolve_physical_sample,
 )
+from djehuty.services.permissions import account_can_use_igsn
 from djehuty.web import formatter
 from djehuty.web.config import config
 
@@ -101,7 +101,7 @@ def _details_put(db, account, token, container_uuid, body):
     if not db.is_depositor(token):
         raise ForbiddenError("Depositor permissions required.")
     account_uuid = account["uuid"]
-    if not _account_can_use_igsn(db, account_uuid):
+    if not account_can_use_igsn(db, account_uuid):
         raise ForbiddenError()
 
     has_created_new = False
