@@ -42,6 +42,7 @@ WHERE {
     OPTIONAL { ?author   djht:last_name      ?last_name . }
     OPTIONAL { ?author   djht:full_name      ?full_name . }
     OPTIONAL { ?author   djht:email          ?email . }
+    OPTIONAL { ?author   djht:orcid_id       ?orcid . }
     OPTIONAL { ?author   djht:modified_date  ?modified_date . }
   }
   FILTER (?author = <author:{{author_uuid}}>)
