@@ -149,7 +149,7 @@ Each group is one PR and one toggle. Approximate route counts from the legacy UR
 | `misc`           | `/account`, leftovers                                                |    ~2  | misc            |
 
 The API and public-ui groups are largely done on `refact/fastapi`. The heavy remaining
-work is `my` and `admin`.
+work is `admin`.
 
 ## Branch and PR structure
 

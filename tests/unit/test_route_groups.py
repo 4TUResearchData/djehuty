@@ -71,3 +71,9 @@ def test_versioned_docs_paths_belong_to_the_api_docs_group():
 def test_always_new_group_ignores_the_toggle():
     groups = (RouteGroup("api-docs", prefixes=("/api/",), always_new=True),)
     assert target_for_path("/api/x", "legacy", {"api-docs": "legacy"}, groups) == "new"
+
+
+def test_my_pages_follow_the_toggle():
+    assert group_for_path("/my/datasets/new").name == "my"
+    assert target_for_path("/my/datasets/new", "new", {}) == "new"
+    assert target_for_path("/my/datasets/new", "new", {"my": "legacy"}) == "legacy"

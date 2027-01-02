@@ -5,10 +5,13 @@ legacy-versus-new comparison proves nothing. The status and writes are asserted
 as well, so a wrong fake db cannot pass by failing the same way twice.
 """
 
+import re
 from dataclasses import replace
 
 import pytest
 
+from djehuty.application import create_app
+from djehuty.web.wsgi import WebServer
 from tests.unit.my.parity import Request, assert_same, legacy
 
 CONTAINER = "11111111-1111-4111-8111-111111111111"
@@ -123,3 +126,17 @@ def test_a_missing_db_write_is_detected(monkeypatch):
 
     with pytest.raises(AssertionError):
         assert_same(monkeypatch, NEW_DATASET, legacy, without_author)
+
+
+def test_every_legacy_route_is_ported():
+    legacy_paths = {
+        re.sub(r"<[^>]+>", "*", rule.rule)
+        for rule in WebServer().url_map.iter_rules()
+        if rule.rule.startswith("/my/")
+    }
+    new_paths = {
+        re.sub(r"{[^}]+}", "*", path)
+        for path in create_app(None).openapi()["paths"]
+        if path.startswith("/my/")
+    }
+    assert new_paths == legacy_paths
