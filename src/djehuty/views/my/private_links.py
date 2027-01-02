@@ -5,13 +5,21 @@ from fastapi.responses import RedirectResponse
 
 from djehuty.api.dependencies import get_db
 from djehuty.services.private_links import (
+    LIFETIMES,
     create_private_link,
     delete_private_link,
     link_options,
     mark_expired,
 )
 from djehuty.views.my.dependencies import get_form_value, get_parameter, session_account
-from djehuty.views.my.docs import route
+from djehuty.views.my.docs import (
+    CollectionVersionId,
+    DatasetVersionId,
+    LinkId,
+    query_parameter,
+    request_body,
+    route,
+)
 from djehuty.views.rendering import (
     ViewError,
     accepts_html,
@@ -24,9 +32,33 @@ from djehuty.views.rendering import (
 )
 from djehuty.web import validator
 
-router = APIRouter()
+router = APIRouter(tags=["My / Private links"])
 
 FORM_FIELDS = ("whom", "purpose", "anonymize_link", "expires_date")
+GO_BACK = query_parameter("go_back", "Use `no` to hide the back link.")
+LINK_BODY = request_body(
+    "application/x-www-form-urlencoded",
+    {
+        "expires_date": {"type": "string", "enum": list(LIFETIMES), "default": "1 day"},
+        "purpose": {
+            "type": "string",
+            "maxLength": 128,
+            "example": "Share with manuscript reviewer",
+        },
+        "whom": {
+            "type": "string",
+            "maxLength": 128,
+            "example": "Peer-reviewers of a journal",
+        },
+        "anonymize_link": {
+            "type": "string",
+            "enum": ["no", "on"],
+            "default": "no",
+            "description": "Use `on` to hide the authors and their affiliations.",
+        },
+    },
+    required=("expires_date",),
+)
 
 
 def _checked_account(request: Request, db, item_uuid) -> str:
@@ -78,13 +110,11 @@ def _delete(request: Request, db, item, account_uuid, link_id) -> Response:
     "/my/datasets/{dataset_uuid}/private_links",
     method="GET",
     summary="Private links of a dataset",
-    description=(
-        "List the private links of a dataset of the logged-in account. "
-        "Use `go_back=no` to hide the back link."
-    ),
+    description="List the private links of a dataset of the logged-in account.",
     codes=(200, 403, 404, 405, 406),
+    query=(GO_BACK,),
 )
-def dataset_private_links(dataset_uuid: str, request: Request, db=Depends(get_db)):
+def dataset_private_links(dataset_uuid: DatasetVersionId, request: Request, db=Depends(get_db)):
     if request.method not in ("GET", "HEAD"):
         return error_405(["GET"])
 
@@ -114,12 +144,10 @@ def dataset_private_links(dataset_uuid: str, request: Request, db=Depends(get_db
     "/my/datasets/{dataset_uuid}/private_link/new",
     method="POST",
     summary="Create a private link to a dataset",
-    description=(
-        "Create a private link and redirect to the list. Takes the form fields `expires_date` "
-        "(`1 day`, `7 days`, `30 days` or `indefinitely`), `whom`, `purpose` and `anonymize_link`."
-    ),
+    description="Create a private link and redirect to the list.",
     codes=(302, 400, 403, 404, 406),
     also=(),
+    body=LINK_BODY,
 )
 @route(
     router,
@@ -130,7 +158,7 @@ def dataset_private_links(dataset_uuid: str, request: Request, db=Depends(get_db
     codes=(200, 403, 404, 405, 406),
     also=("HEAD", "PUT", "PATCH", "DELETE"),
 )
-def new_dataset_private_link(dataset_uuid: str, request: Request, db=Depends(get_db)):
+def new_dataset_private_link(dataset_uuid: DatasetVersionId, request: Request, db=Depends(get_db)):
     account_uuid = _checked_account(request, db, dataset_uuid)
     try:
         dataset = _dataset(db, dataset_uuid, account_uuid)
@@ -165,7 +193,7 @@ def new_dataset_private_link(dataset_uuid: str, request: Request, db=Depends(get
     codes=(302, 403, 404, 406, 500),
 )
 def delete_dataset_private_link(
-    dataset_uuid: str, link_id: str, request: Request, db=Depends(get_db)
+    dataset_uuid: DatasetVersionId, link_id: LinkId, request: Request, db=Depends(get_db)
 ):
     account_uuid = _checked_account(request, db, dataset_uuid)
     # NOTE: Should be 404. As in legacy, an unknown dataset raises IndexError and answers 500.
@@ -178,13 +206,13 @@ def delete_dataset_private_link(
     "/my/collections/{collection_uuid}/private_links",
     method="GET",
     summary="Private links of a collection",
-    description=(
-        "List the private links of a collection of the logged-in account. "
-        "Use `go_back=no` to hide the back link."
-    ),
+    description="List the private links of a collection of the logged-in account.",
     codes=(200, 403, 404, 405, 406),
+    query=(GO_BACK,),
 )
-def collection_private_links(collection_uuid: str, request: Request, db=Depends(get_db)):
+def collection_private_links(
+    collection_uuid: CollectionVersionId, request: Request, db=Depends(get_db)
+):
     if request.method not in ("GET", "HEAD"):
         return error_405(["GET"])
 
@@ -216,7 +244,9 @@ def collection_private_links(collection_uuid: str, request: Request, db=Depends(
     description="Create a private link that does not expire and redirect to the list.",
     codes=(302, 403, 404, 406, 500),
 )
-def new_collection_private_link(collection_uuid: str, request: Request, db=Depends(get_db)):
+def new_collection_private_link(
+    collection_uuid: CollectionVersionId, request: Request, db=Depends(get_db)
+):
     account_uuid = _checked_account(request, db, collection_uuid)
     # NOTE: Should be 404. As in legacy, an unknown collection raises IndexError and answers 500.
     collection = _collection(db, collection_uuid, account_uuid)
@@ -233,7 +263,7 @@ def new_collection_private_link(collection_uuid: str, request: Request, db=Depen
     codes=(302, 403, 404, 406, 500),
 )
 def delete_collection_private_link(
-    collection_uuid: str, link_id: str, request: Request, db=Depends(get_db)
+    collection_uuid: CollectionVersionId, link_id: LinkId, request: Request, db=Depends(get_db)
 ):
     account_uuid = _checked_account(request, db, collection_uuid)
     # NOTE: Should be 404. As in legacy, an unknown collection raises IndexError and answers 500.

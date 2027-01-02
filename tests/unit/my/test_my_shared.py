@@ -109,16 +109,47 @@ def test_audit_log(caplog, handler, expected):
     assert _audited(caplog) == expected
 
 
-def test_every_documented_operation_has_a_summary_and_description():
+def _documented_operations():
     paths = create_app(None).openapi()["paths"]
-    operations = [
-        operation
+    return {
+        (method.upper(), path): operation
         for path, item in paths.items()
         if path.startswith("/my/")
-        for operation in item.values()
-    ]
+        for method, operation in item.items()
+    }
+
+
+def test_every_documented_operation_explains_itself():
+    operations = _documented_operations()
 
     assert operations
-    for operation in operations:
+    for operation in operations.values():
         assert operation["summary"]
         assert operation["description"]
+        assert operation["tags"][0].startswith("My / ")
+        for parameter in operation.get("parameters", []):
+            assert parameter["description"]
+
+
+def test_documented_request_bodies():
+    fields = {}
+    for key, operation in _documented_operations().items():
+        if "requestBody" in operation:
+            [(content_type, media)] = operation["requestBody"]["content"].items()
+            fields[key] = (content_type, set(media["schema"]["properties"]))
+
+    form = "application/x-www-form-urlencoded"
+    assert fields == {
+        ("PUT", "/my/sessions/{session_uuid}/edit"): ("application/json", {"name"}),
+        ("POST", "/my/sessions/{session_uuid}/activate"): (form, {"mfa-token"}),
+        ("POST", "/my/datasets/{dataset_id}/delete-permanently"): (form, {"confirm"}),
+        ("POST", "/my/datasets/{dataset_uuid}/private_link/new"): (
+            form,
+            {"expires_date", "purpose", "whom", "anonymize_link"},
+        ),
+    }
+
+
+def test_only_the_2fa_routes_do_not_document_the_token():
+    without = {path for (_, path), op in _documented_operations().items() if "security" not in op}
+    assert without == {"/my/sessions/{session_uuid}/activate"}

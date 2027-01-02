@@ -104,8 +104,8 @@ curl {base_url}/v2/articles
 
 ## Authentication
 
-Protected endpoints in both **v2** and **v3** need an API token in the
-`Authorization` header. Both of these forms are accepted:
+Protected endpoints in **v2** and **v3**, and the pages under **my**, need an API
+token in the `Authorization` header. Both of these forms are accepted:
 
 ```
 Authorization: token YOUR_TOKEN
@@ -130,6 +130,7 @@ curl -H "Authorization: token YOUR_TOKEN" {base_url}/v3/profile
 
 When this reference is opened on a running instance, the **Authorize** button
 (the lock) also lets you paste a token and try requests from the page directly.
+If you are signed in on that instance, your own session is used instead.
 """
 
 _BAD_REQUEST_RESPONSE = {

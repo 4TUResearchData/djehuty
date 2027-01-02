@@ -15,10 +15,10 @@ from djehuty.services.drafts import groups_for_account
 from djehuty.services.permissions import account_can_use_igsn
 from djehuty.utils.convenience import value_or_none
 from djehuty.views.my.dependencies import depositor_account, session_account
-from djehuty.views.my.docs import route
+from djehuty.views.my.docs import CollectionId, route
 from djehuty.views.rendering import accepts_html, error_406, error_500, html_error, render_page
 
-router = APIRouter()
+router = APIRouter(tags=["My / Collections"])
 
 HTTP_500_AUDIT = "An unexpected error has occurred (HTTP 500)."
 
@@ -80,7 +80,7 @@ def create_collection(request: Request, db=Depends(get_db)):
     description="Confirm that a collection was published and link to its public page.",
     codes=(200, 403, 406),
 )
-def collection_published(collection_id: str, request: Request, db=Depends(get_db)):
+def collection_published(collection_id: CollectionId, request: Request, db=Depends(get_db)):
     if not accepts_html(request):
         return error_406("text/html")
     depositor_account(request, db)
@@ -97,7 +97,7 @@ def collection_published(collection_id: str, request: Request, db=Depends(get_db
     description="Show the edit form of a draft collection of the logged-in account.",
     codes=(200, 403, 406),
 )
-def edit_collection(collection_id: str, request: Request, db=Depends(get_db)):
+def edit_collection(collection_id: CollectionId, request: Request, db=Depends(get_db)):
     if not accepts_html(request):
         return error_406("text/html")
     account_uuid = session_account(request, db)
@@ -134,7 +134,7 @@ def edit_collection(collection_id: str, request: Request, db=Depends(get_db)):
     ),
     codes=(302, 403, 406, 500),
 )
-def create_collection_version(collection_id: str, request: Request, db=Depends(get_db)):
+def create_collection_version(collection_id: CollectionId, request: Request, db=Depends(get_db)):
     if not accepts_html(request):
         return error_406("text/html")
     account_uuid = depositor_account(request, db)
@@ -161,7 +161,7 @@ def create_collection_version(collection_id: str, request: Request, db=Depends(g
     description="Delete the draft of a collection and redirect to the list.",
     codes=(303, 403, 406, 500),
 )
-def delete_collection(collection_id: str, request: Request, db=Depends(get_db)):
+def delete_collection(collection_id: CollectionId, request: Request, db=Depends(get_db)):
     if not accepts_html(request):
         return error_406("text/html")
     account_uuid = depositor_account(request, db)

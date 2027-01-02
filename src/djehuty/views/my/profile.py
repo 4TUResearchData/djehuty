@@ -1,5 +1,3 @@
-"""Serve the profile pages under ``/my/profile``."""
-
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 
@@ -11,7 +9,7 @@ from djehuty.views.my.dependencies import (
     get_parameter,
     session_account,
 )
-from djehuty.views.my.docs import route
+from djehuty.views.my.docs import query_parameter, route
 from djehuty.views.rendering import (
     accepts_html,
     error_405,
@@ -22,7 +20,7 @@ from djehuty.views.rendering import (
 )
 from djehuty.web.config import config
 
-router = APIRouter()
+router = APIRouter(tags=["My / Profile"])
 
 CONNECT_PATH = "/my/profile/connect-with-orcid"
 
@@ -66,6 +64,7 @@ def profile(request: Request, db=Depends(get_db)):
         "the logged-in account, and the user is redirected to the profile page."
     ),
     codes=(302, 403, 404, 405, 406, 500),
+    query=(query_parameter("code", "The authorisation code that ORCID adds."),),
 )
 def connect_with_orcid(request: Request, db=Depends(get_db)):
     if config.orcid_endpoint is None:

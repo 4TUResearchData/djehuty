@@ -9,7 +9,7 @@ from djehuty.views.my.dependencies import session_account
 from djehuty.views.my.docs import route
 from djehuty.views.rendering import accepts_html, error_406, render_page
 
-router = APIRouter()
+router = APIRouter(tags=["My / Dashboard"])
 
 
 @route(

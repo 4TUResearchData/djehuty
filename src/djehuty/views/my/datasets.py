@@ -17,7 +17,7 @@ from djehuty.services.git import add_or_update_git_uuid_for_dataset
 from djehuty.services.permissions import account_can_use_igsn, is_permitted, permission_record
 from djehuty.utils.convenience import value_or_none
 from djehuty.views.my.dependencies import depositor_account, get_form_value, session_account
-from djehuty.views.my.docs import route
+from djehuty.views.my.docs import DatasetId, request_body, route
 from djehuty.views.rendering import (
     ViewError,
     accepts_html,
@@ -29,7 +29,7 @@ from djehuty.views.rendering import (
 )
 from djehuty.web.config import config
 
-router = APIRouter()
+router = APIRouter(tags=["My / Datasets"])
 
 HTTP_500_AUDIT = "An unexpected error has occurred (HTTP 500)."
 
@@ -115,7 +115,7 @@ def dataset_submitted(request: Request, db=Depends(get_db)):
     ),
     codes=(200, 403, 406, 500),
 )
-def edit_dataset(dataset_id: str, request: Request, db=Depends(get_db)):
+def edit_dataset(dataset_id: DatasetId, request: Request, db=Depends(get_db)):
     if not accepts_html(request):
         return error_406("text/html")
     account_uuid = session_account(request, db)
@@ -177,7 +177,7 @@ def edit_dataset(dataset_id: str, request: Request, db=Depends(get_db)):
     ),
     codes=(302, 403, 406, 500),
 )
-def create_dataset_version(dataset_id: str, request: Request, db=Depends(get_db)):
+def create_dataset_version(dataset_id: DatasetId, request: Request, db=Depends(get_db)):
     if not accepts_html(request):
         return error_406("text/html")
     account_uuid = depositor_account(request, db)
@@ -228,7 +228,7 @@ def _removable_draft(
     ),
     codes=(303, 403, 404, 406),
 )
-def delete_dataset(dataset_id: str, request: Request, db=Depends(get_db)):
+def delete_dataset(dataset_id: DatasetId, request: Request, db=Depends(get_db)):
     if not accepts_html(request):
         return error_406("text/html")
     account_uuid = depositor_account(request, db)
@@ -253,7 +253,7 @@ def delete_dataset(dataset_id: str, request: Request, db=Depends(get_db)):
     ),
     codes=(303, 403, 405, 406, 500),
 )
-def restore_dataset(dataset_id: str, request: Request, db=Depends(get_db)):
+def restore_dataset(dataset_id: DatasetId, request: Request, db=Depends(get_db)):
     if request.method != "POST":
         return error_405("POST")
     if not accepts_html(request):
@@ -274,12 +274,22 @@ def restore_dataset(dataset_id: str, request: Request, db=Depends(get_db)):
     method="POST",
     summary="Permanently delete a dataset draft",
     description=(
-        "Permanently delete a deleted draft and redirect to the list. Takes the form field "
-        "`confirm`. Show the confirmation page again unless it is `yes`. Collaborators need the "
-        "`metadata_remove` permission."
+        "Permanently delete a deleted draft and redirect to the list. Show the confirmation page "
+        "again unless `confirm` is `yes`. Collaborators need the `metadata_remove` permission."
     ),
     codes=(200, 303, 403, 406, 500),
     also=(),
+    body=request_body(
+        "application/x-www-form-urlencoded",
+        {
+            "confirm": {
+                "type": "string",
+                "enum": ["no", "yes"],
+                "default": "no",
+                "description": "Use `yes` to delete the draft.",
+            }
+        },
+    ),
 )
 @route(
     router,
@@ -293,7 +303,7 @@ def restore_dataset(dataset_id: str, request: Request, db=Depends(get_db)):
     codes=(200, 403, 406),
     also=("HEAD", "PUT", "PATCH", "DELETE"),
 )
-def delete_dataset_permanently(dataset_id: str, request: Request, db=Depends(get_db)):
+def delete_dataset_permanently(dataset_id: DatasetId, request: Request, db=Depends(get_db)):
     if not accepts_html(request):
         return error_406("text/html")
     account_uuid = depositor_account(request, db)

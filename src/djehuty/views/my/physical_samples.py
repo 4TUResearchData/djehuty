@@ -15,7 +15,7 @@ from djehuty.services.physical_samples import (
     new_physical_sample,
 )
 from djehuty.views.my.dependencies import depositor_account, session_account
-from djehuty.views.my.docs import route
+from djehuty.views.my.docs import PhysicalSampleId, route
 from djehuty.views.rendering import (
     accepts_html,
     error_405,
@@ -29,7 +29,7 @@ from djehuty.web.config import config
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter()
+router = APIRouter(tags=["My / Physical samples"])
 
 HTTP_500_AUDIT = "An unexpected error has occurred (HTTP 500)."
 
@@ -120,7 +120,7 @@ def physical_sample_submitted(request: Request, db=Depends(get_db)):
     ),
     codes=(200, 403, 404, 405, 406),
 )
-def edit_physical_sample(container_uuid: str, request: Request, db=Depends(get_db)):
+def edit_physical_sample(container_uuid: PhysicalSampleId, request: Request, db=Depends(get_db)):
     if request.method not in ("GET", "HEAD"):
         return error_405(["GET"])
     if not accepts_html(request):
@@ -157,7 +157,7 @@ def edit_physical_sample(container_uuid: str, request: Request, db=Depends(get_d
     description="Delete the draft of a physical sample and redirect to the list.",
     codes=(303, 403, 404, 405, 406, 500),
 )
-def delete_physical_sample(container_uuid: str, request: Request, db=Depends(get_db)):
+def delete_physical_sample(container_uuid: PhysicalSampleId, request: Request, db=Depends(get_db)):
     if request.method not in ("GET", "HEAD"):
         return error_405(["GET"])
     if not accepts_html(request):
