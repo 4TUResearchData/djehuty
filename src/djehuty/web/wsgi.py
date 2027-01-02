@@ -4235,7 +4235,7 @@ class WebServer:
         ## Register the IGSN at DataCite before flipping the draft to published,
         if (config.igsn_prefix is not None
                 and config.in_production and not config.in_preproduction):
-            if not self.__register_physical_sample_doi (sample, account_uuid):
+            if not self.__register_physical_sample_doi (sample):
                 return self.error_502 ((f"Registering IGSN for {container_uuid} failed."))
 
         if self.db.publish_physical_sample (container_uuid, account_uuid):
@@ -4352,7 +4352,7 @@ class WebServer:
                                   assigned_to = reviewer["uuid"],
                                   status      = "assigned"):
 
-            self.db.cache.invalidate_by_prefix ("physical-samples")
+            self.db.invalidate_draft_physical_sample_caches ()
             self.db.cache.invalidate_by_prefix (f"physical-samples_{sample['account_uuid']}")
             return self.respond_204 ()
 
@@ -5467,8 +5467,8 @@ class WebServer:
                 self.db.cache.invalidate_by_prefix (f"{item['item_type']}s_{item['uuid']}")
 
             if error_count == 0:
-                self.db.cache.invalidate_by_prefix ("datasets")
-                self.db.cache.invalidate_by_prefix ("collections")
+                self.db.invalidate_all_dataset_caches ()
+                self.db.invalidate_all_collection_caches ()
                 return self.respond_204 ()
 
             return self.error_500 ()
@@ -7607,7 +7607,7 @@ class WebServer:
 
             if self.db.delete_item_from_list (collection["uri"], "datasets",
                                               dataset["container_uri"]):
-                self.db.cache.invalidate_by_prefix ("datasets")
+                self.db.invalidate_draft_dataset_caches ()
                 return self.respond_204()
 
             self.log.error ("Failed to delete dataset %s from collection %s.",
@@ -8421,7 +8421,7 @@ class WebServer:
             "coordinates"       : {"lat_valid": lat_valid, "lon_valid": lon_valid},
         }
 
-    def __register_physical_sample_doi (self, sample, account_uuid):
+    def __register_physical_sample_doi (self, sample):
         """Reserves and registers the IGSN for a physical sample at DataCite.
 
         Physical samples are not versioned, so there is a single IGSN per
@@ -8479,8 +8479,6 @@ class WebServer:
                                                             "physical-sample", doi):
                     self.log.error ("Saving IGSN %s on sample %s failed.", doi, container_uuid)
                     return False
-                self.db.cache.invalidate_by_prefix (f"physical-samples_{account_uuid}")
-                self.db.cache.invalidate_by_prefix ("physical-samples")
                 return True
 
             self.log.error ("DataCite responded with %s (%s)",
@@ -8938,7 +8936,7 @@ class WebServer:
 
                 if self.db.update_item_list (collection["uuid"], account_uuid,
                                              datasets, "datasets"):
-                    self.db.cache.invalidate_by_prefix ("datasets")
+                    self.db.invalidate_draft_dataset_caches ()
                     return self.respond_205()
 
             except (IndexError, TypeError):
@@ -9093,7 +9091,7 @@ class WebServer:
             if self.db.update_item_list(
                 collection["uuid"], account_uuid, samples, "physical_samples"
             ):
-                self.db.cache.invalidate_by_prefix("physical-samples")
+                self.db.invalidate_draft_physical_sample_caches()
                 return self.respond_205()
         except (IndexError, TypeError):
             return self.error_500()
@@ -9125,7 +9123,7 @@ class WebServer:
 
             container_uri = URIRef(f"container:{sample['container_uuid']}")
             if self.db.delete_item_from_list(collection["uri"], "physical_samples", container_uri):
-                self.db.cache.invalidate_by_prefix("physical-samples")
+                self.db.invalidate_draft_physical_sample_caches()
                 return self.respond_204()
 
             self.log.error(

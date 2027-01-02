@@ -7,12 +7,20 @@ definition of the behaviour both must honour.
 """
 
 import json
+import os
+import time
 from types import SimpleNamespace
 
 import fakeredis
 import pytest
 
-from djehuty.web.cache import FileCacheBackend
+from djehuty.web.cache import (
+    PREFIX_MAX_AGE_SECONDS,
+    PUBLISHED_COLLECTIONS,
+    PUBLISHED_DATASETS,
+    PUBLISHED_PHYSICAL_SAMPLES,
+    FileCacheBackend,
+)
 from djehuty.web.cache_valkey import ValkeyCacheBackend
 
 
@@ -153,3 +161,79 @@ def test_invalidate_all_clears_everything(backend):
 
     assert backend.cached_value("datasets", d_key) is None
     assert backend.cached_value("collections", c_key) is None
+
+
+@pytest.mark.parametrize(
+    ("drafts", "published"),
+    [
+        ("datasets", PUBLISHED_DATASETS),
+        ("collections", PUBLISHED_COLLECTIONS),
+        ("physical-samples", PUBLISHED_PHYSICAL_SAMPLES),
+    ],
+)
+def test_draft_changes_leave_published_records_cached(backend, drafts, published):
+    key = backend.make_key("public-list")
+    backend.cache_value(published, key, {"v": "public"})
+    backend.invalidate_by_prefix(drafts)
+    assert backend.cached_value(published, key) == {"v": "public"}
+
+    backend.invalidate_by_prefix(published)
+    assert backend.cached_value(published, key) is None
+
+
+def test_file_backend_expires_published_datasets(tmp_path):
+    backend = _file_backend(tmp_path)
+    key = backend.make_key("q")
+    expired = time.time() - PREFIX_MAX_AGE_SECONDS[PUBLISHED_DATASETS] - 1
+    for prefix in (PUBLISHED_DATASETS, "datasets"):
+        backend.cache_value(prefix, key, {"v": "old"})
+        os.utime(os.path.join(backend.storage, f"{prefix}_{key}"), (expired, expired))
+
+    assert backend.cached_value(PUBLISHED_DATASETS, key) is None
+    assert backend.cached_value("datasets", key) == {"v": "old"}
+
+    backend.cache_value(PUBLISHED_DATASETS, key, {"v": "new"})
+    assert backend.cached_value(PUBLISHED_DATASETS, key) == {"v": "new"}
+
+
+def _expired_file(backend, prefix, name):
+    """Cache a value under PREFIX and make its file older than the maximum age."""
+    key = backend.make_key(name)
+    backend.cache_value(prefix, key, {"v": name})
+    path = os.path.join(backend.storage, f"{prefix}_{key}")
+    expired = time.time() - PREFIX_MAX_AGE_SECONDS[PUBLISHED_DATASETS] - 1
+    os.utime(path, (expired, expired))
+    return path
+
+
+def test_file_backend_removes_expired_files_of_other_queries(tmp_path):
+    """A query that is never asked again must not leave its file behind."""
+    old = _file_backend(tmp_path)
+    expired = [_expired_file(old, PUBLISHED_DATASETS, f"search {n}") for n in range(3)]
+    draft = _expired_file(old, "datasets", "draft")
+    collection = _expired_file(old, PUBLISHED_COLLECTIONS, "collection")
+
+    backend = _file_backend(tmp_path)
+    key = backend.make_key("new search")
+    backend.cache_value(PUBLISHED_DATASETS, key, {"v": "new"})
+
+    assert not any(os.path.exists(path) for path in expired)
+    assert os.path.exists(draft)
+    assert os.path.exists(collection)
+    assert backend.cached_value(PUBLISHED_DATASETS, key) == {"v": "new"}
+
+
+def test_file_backend_removes_expired_files_once_per_maximum_age(tmp_path, monkeypatch):
+    """Going through all files on every write would slow down each visitor."""
+    now = time.monotonic()
+    monkeypatch.setattr("djehuty.web.cache.time.monotonic", lambda: now)
+    backend = _file_backend(tmp_path)
+    backend.cache_value(PUBLISHED_DATASETS, backend.make_key("first"), {"v": 1})
+    expired = _expired_file(backend, PUBLISHED_DATASETS, "search")
+
+    backend.cache_value(PUBLISHED_DATASETS, backend.make_key("second"), {"v": 2})
+    assert os.path.exists(expired)
+
+    now += PREFIX_MAX_AGE_SECONDS[PUBLISHED_DATASETS]
+    backend.cache_value(PUBLISHED_DATASETS, backend.make_key("third"), {"v": 3})
+    assert not os.path.exists(expired)

@@ -10,6 +10,19 @@ import hashlib
 import json
 import logging
 import os
+import time
+
+PUBLISHED_DATASETS = "published-datasets"
+PUBLISHED_COLLECTIONS = "published-collections"
+PUBLISHED_PHYSICAL_SAMPLES = "published-physical-samples"
+
+# An embargo ends with time, not with a write, so nothing clears the cache then
+# The limit also ends any outdated result that was cached during a change
+PREFIX_MAX_AGE_SECONDS = {
+    PUBLISHED_DATASETS: 600,
+    PUBLISHED_COLLECTIONS: 600,
+    PUBLISHED_PHYSICAL_SAMPLES: 600,
+}
 
 
 class CacheBackend:
@@ -51,6 +64,7 @@ class FileCacheBackend(CacheBackend):
     def __init__(self, storage_path):
         self.storage = storage_path
         self.log = logging.getLogger(__name__)
+        self.next_cleanup = {}
 
     def cache_is_ready(self):
         """Procedure to set up and test the ability to cache."""
@@ -69,6 +83,11 @@ class FileCacheBackend(CacheBackend):
         """Returns the cached value or None."""
         try:
             filename = os.path.join(self.storage, f"{prefix}_{key}")
+            max_age = PREFIX_MAX_AGE_SECONDS.get(prefix)
+            if max_age is not None and time.time() - os.path.getmtime(filename) > max_age:
+                os.remove(filename)
+                return None
+
             with open(filename, "r", encoding="utf-8") as cache_file:
                 cached = cache_file.read()
                 if is_raw:
@@ -104,7 +123,26 @@ class FileCacheBackend(CacheBackend):
         except OSError:
             self.log.warning("Failed to save cache for %s.", key)
 
+        self.__remove_expired(prefix)
         return value
+
+    def __remove_expired(self, prefix):
+        """Remove the expired files of 'prefix', at most once per maximum age.
+
+        Reading only removes an expired file when the same query is asked again,
+        so without this every one-off search would leave its file behind."""
+
+        max_age = PREFIX_MAX_AGE_SECONDS.get(prefix)
+        if max_age is None or time.monotonic() < self.next_cleanup.get(prefix, 0):
+            return
+
+        self.next_cleanup[prefix] = time.monotonic() + max_age
+        for file_path in glob.glob(os.path.join(self.storage, f"{prefix}_*")):
+            try:
+                if time.time() - os.path.getmtime(file_path) > max_age:
+                    os.remove(file_path)
+            except OSError:
+                self.log.debug("Expired cache file %s was not removed.", file_path)
 
     def invalidate_by_prefix(self, prefix):
         """Procedure to remove all cache items belonging to 'prefix'."""

@@ -576,10 +576,56 @@ class SparqlInterface:
             query += rdf.sparql_suffix(order, order_direction, limit, offset)
 
         if use_cache:
-            cache_prefix = f"datasets_{account_uuid}" if account_uuid is not None else "datasets"
+            unaffected_by_drafts = (
+                (is_latest or is_published)
+                and collection_uri is None
+                and private_link_id_string is None
+            )
+            if account_uuid is not None:
+                cache_prefix = f"datasets_{account_uuid}"
+            elif unaffected_by_drafts:
+                cache_prefix = cache.PUBLISHED_DATASETS
+            else:
+                cache_prefix = "datasets"
             return self.__run_query(query, query, cache_prefix)
 
         return self.__run_query(query)
+
+    def invalidate_draft_dataset_caches(self):
+        """Clear every cached dataset query except the public lists."""
+
+        self.cache.invalidate_by_prefix("datasets")
+
+    def invalidate_all_dataset_caches(self):
+        """Clear every cached dataset query, including the public lists.
+
+        Call this after a change to a published dataset is written: a visitor
+        in between would otherwise put the old data back."""
+
+        self.invalidate_draft_dataset_caches()
+        self.cache.invalidate_by_prefix(cache.PUBLISHED_DATASETS)
+
+    def invalidate_draft_collection_caches(self):
+        """Clear every cached collection query except the public lists."""
+
+        self.cache.invalidate_by_prefix("collections")
+
+    def invalidate_all_collection_caches(self):
+        """Clear every cached collection query, including the public lists."""
+
+        self.invalidate_draft_collection_caches()
+        self.cache.invalidate_by_prefix(cache.PUBLISHED_COLLECTIONS)
+
+    def invalidate_draft_physical_sample_caches(self):
+        """Clear every cached physical sample query except the public lists."""
+
+        self.cache.invalidate_by_prefix("physical-samples")
+
+    def invalidate_all_physical_sample_caches(self):
+        """Clear every cached physical sample query, including the public lists."""
+
+        self.invalidate_draft_physical_sample_caches()
+        self.cache.invalidate_by_prefix(cache.PUBLISHED_PHYSICAL_SAMPLES)
 
     def missing_dois(self):
         """Procedure to retrieve items where a DOI registration went wrong."""
@@ -1258,9 +1304,13 @@ class SparqlInterface:
         query += rdf.sparql_suffix(order, order_direction, limit, offset)
 
         if use_cache:
-            cache_prefix = (
-                f"collections_{account_uuid}" if account_uuid is not None else "collections"
-            )
+            unaffected_by_drafts = (is_latest or is_published) and private_link_id_string is None
+            if account_uuid is not None:
+                cache_prefix = f"collections_{account_uuid}"
+            elif unaffected_by_drafts:
+                cache_prefix = cache.PUBLISHED_COLLECTIONS
+            else:
+                cache_prefix = "collections"
             return self.__run_query(query, query, cache_prefix)
 
         return self.__run_query(query)
@@ -1474,7 +1524,7 @@ class SparqlInterface:
         )
 
         self.cache.invalidate_by_prefix(f"datasets_{account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_draft_dataset_caches()
 
         if self.__run_logged_query(query):
             return True, new_git_uuid
@@ -1656,7 +1706,7 @@ class SparqlInterface:
         rdf.add(graph, container, rdf.DJHT["draft"], uri, "uri")
         rdf.add(graph, container, rdf.DJHT["account"], account_uri, "uri")
 
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_draft_dataset_caches()
 
         if self.add_triples_from_graph(graph):
             container_uuid = rdf.uri_to_uuid(container)
@@ -2149,7 +2199,7 @@ class SparqlInterface:
         rdf.add(graph, file_uri, rdf.DJHT["created_date"], current_time, XSD.dateTime)
         rdf.add(graph, file_uri, rdf.DJHT["modified_date"], current_time, XSD.dateTime)
 
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_draft_dataset_caches()
         if account_uuid:
             self.cache.invalidate_by_prefix(f"datasets_{account_uuid}")
 
@@ -2466,7 +2516,7 @@ class SparqlInterface:
         )
 
         self.cache.invalidate_by_prefix(f"datasets_{dataset_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_draft_dataset_caches()
         return self.__run_logged_query(query)
 
     def insert_private_link(
@@ -2682,7 +2732,7 @@ class SparqlInterface:
 
         # Prevent caches from playing a role.
         self.cache.invalidate_by_prefix(f"collections_{account_uuid}")
-        self.cache.invalidate_by_prefix("collections")
+        self.invalidate_draft_collection_caches()
         self.cache.invalidate_by_prefix("repository_statistics")
 
         draft = None
@@ -2718,7 +2768,9 @@ class SparqlInterface:
             },
         )
 
-        return bool(self.__run_logged_query(query))
+        is_published = bool(self.__run_logged_query(query))
+        self.invalidate_all_collection_caches()
+        return is_published
 
     def create_draft_from_published_collection(self, container_uuid):
         """Procedure to copy a published collection as draft in its container."""
@@ -2811,7 +2863,7 @@ class SparqlInterface:
 
         # Prevent caches from playing a role.
         self.cache.invalidate_by_prefix(f"datasets_{account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_draft_dataset_caches()
 
         draft = None
         try:
@@ -2845,7 +2897,9 @@ class SparqlInterface:
             },
         )
 
-        if self.__run_logged_query(query):
+        is_published = self.__run_logged_query(query)
+        self.invalidate_all_dataset_caches()
+        if is_published:
             self.cache.invalidate_by_prefix("repository_statistics")
             self.cache.invalidate_by_prefix("reviews")
             self.cache.invalidate_by_prefix(f"datasets_{account_uuid}")
@@ -2858,7 +2912,7 @@ class SparqlInterface:
 
         # Prevent caches from playing a role.
         self.cache.invalidate_by_prefix(f"datasets_{account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_draft_dataset_caches()
 
         try:
             self.datasets(container_uuid=container_uuid, is_published=False)[0]
@@ -3132,9 +3186,13 @@ class SparqlInterface:
             self.cache.invalidate_by_prefix(f"datasets_{collaborator['account_uuid']}")
 
         self.cache.invalidate_by_prefix(f"datasets_{account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_draft_dataset_caches()
 
         results = self.__run_logged_query(query)
+        # Stored on the container, which the published versions share.
+        if container_doi is not None or is_first_online:
+            self.invalidate_all_dataset_caches()
+
         if results:
             if categories and isinstance(categories, list):
                 items = rdf.uris_from_records(categories, "category", "uuid")
@@ -3181,7 +3239,7 @@ class SparqlInterface:
         )
 
         self.cache.invalidate_by_prefix(f"datasets_{account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_draft_dataset_caches()
 
         return self.__run_logged_query(query)
 
@@ -3196,9 +3254,10 @@ class SparqlInterface:
             },
         )
 
-        self.cache.invalidate_by_prefix("datasets")
+        result = self.__run_logged_query(query)
+        self.invalidate_all_dataset_caches()
 
-        return self.__run_logged_query(query)
+        return result
 
     def admin_update_license(
         self,
@@ -3243,7 +3302,7 @@ class SparqlInterface:
         self.cache.invalidate_by_prefix(container_uuid)
         if owner_account_uuid:
             self.cache.invalidate_by_prefix(f"datasets_{owner_account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_all_dataset_caches()
 
         self.log.info(
             "Admin license change success: admin=%s container=%s dataset=%s new_license=%s",
@@ -3362,7 +3421,7 @@ class SparqlInterface:
         self.cache.invalidate_by_prefix(container_uuid)
         if owner_account_uuid:
             self.cache.invalidate_by_prefix(f"datasets_{owner_account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_all_dataset_caches()
 
         self.log.info(
             "Admin retract success: admin=%s container=%s dataset=%s",
@@ -3410,7 +3469,7 @@ class SparqlInterface:
         if owner_account_uuid:
             self.cache.invalidate_by_prefix(f"{owner_account_uuid}_storage")
             self.cache.invalidate_by_prefix(f"datasets_{owner_account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_all_dataset_caches()
 
         self.log.info(
             "Admin remove-files done: admin=%s container=%s dataset=%s removed=%d/%d",
@@ -3431,7 +3490,7 @@ class SparqlInterface:
         )
 
         self.cache.invalidate_by_prefix(f"datasets_{account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_draft_dataset_caches()
 
         return self.__run_logged_query(query)
 
@@ -3453,7 +3512,7 @@ class SparqlInterface:
         )
 
         self.cache.invalidate_by_prefix(f"datasets_{account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
+        self.invalidate_draft_dataset_caches()
 
         return self.__run_logged_query(query)
 
@@ -3475,8 +3534,12 @@ class SparqlInterface:
         )
 
         self.cache.invalidate_by_prefix(f"datasets_{account_uuid}")
-        self.cache.invalidate_by_prefix("datasets")
-        return self.__run_query(query)
+        self.invalidate_draft_dataset_caches()
+        result = self.__run_query(query)
+        # A version number points at a published dataset.
+        if version is not None:
+            self.invalidate_all_dataset_caches()
+        return result
 
     def update_doi_after_publishing(self, item_uuid, item_type, doi):
         """Procedure to update a DOI after it has been published."""
@@ -3485,7 +3548,14 @@ class SparqlInterface:
             "update_doi_after_publishing",
             {"item_uuid": item_uuid, "item_type": item_type, "doi": rdf.escape_string_value(doi)},
         )
-        return self.__run_logged_query(query)
+        result = self.__run_logged_query(query)
+        if item_type == "dataset":
+            self.invalidate_all_dataset_caches()
+        elif item_type == "collection":
+            self.invalidate_all_collection_caches()
+        elif item_type == "physical-sample":
+            self.invalidate_all_physical_sample_caches()
+        return result
 
     def dataset_update_seen_by_reviewer(self, dataset_uuid):
         """Sets the last_seen_by_reviewer property to the current timestamp."""
@@ -3669,7 +3739,7 @@ class SparqlInterface:
         )
 
         self.cache.invalidate_by_prefix(f"collections_{account_uuid}")
-        self.cache.invalidate_by_prefix("collections")
+        self.invalidate_draft_collection_caches()
 
         return self.__run_logged_query(query)
 
@@ -3728,9 +3798,12 @@ class SparqlInterface:
 
         self.cache.invalidate_by_prefix(f"{collection_uuid}_collection")
         self.cache.invalidate_by_prefix(f"collections_{account_uuid}")
-        self.cache.invalidate_by_prefix("collections")
+        self.invalidate_draft_collection_caches()
 
         results = self.__run_logged_query(query)
+        if container_doi is not None or is_first_online:
+            self.invalidate_all_collection_caches()
+
         if results and categories:
             items = rdf.uris_from_records(categories, "category")
             self.update_item_list(collection_uuid, account_uuid, items, "categories")
@@ -3936,11 +4009,17 @@ class SparqlInterface:
         query += rdf.sparql_suffix(order, order_direction, limit, offset)
 
         if use_cache:
-            cache_prefix = (
-                f"physical-samples_{account_uuid}"
-                if account_uuid is not None
-                else "physical-samples"
+            unaffected_by_drafts = (
+                (is_latest or is_published)
+                and collection_uri is None
+                and private_link_id_string is None
             )
+            if account_uuid is not None:
+                cache_prefix = f"physical-samples_{account_uuid}"
+            elif unaffected_by_drafts:
+                cache_prefix = cache.PUBLISHED_PHYSICAL_SAMPLES
+            else:
+                cache_prefix = "physical-samples"
             return self.__run_query(query, query, cache_prefix)
 
         return self.__run_query(query)
@@ -3991,7 +4070,7 @@ class SparqlInterface:
         rdf.add(graph, uri, rdf.DJHT["created_date"], current_time, XSD.dateTime)
         rdf.add(graph, uri, rdf.DJHT["modified_date"], current_time, XSD.dateTime)
 
-        self.cache.invalidate_by_prefix("physical-samples")
+        self.invalidate_draft_physical_sample_caches()
         if self.add_triples_from_graph(graph):
             container_uuid = rdf.uri_to_uuid(container)
             self.cache.invalidate_by_prefix(f"physical-samples_{account_uuid}")
@@ -4009,7 +4088,7 @@ class SparqlInterface:
 
         if self.__run_logged_query(query):
             self.cache.invalidate_by_prefix(f"physical-samples_{account_uuid}")
-            self.cache.invalidate_by_prefix("physical-samples")
+            self.invalidate_draft_physical_sample_caches()
             return True
 
         return False
@@ -4019,7 +4098,7 @@ class SparqlInterface:
 
         # Prevent caches from playing a role.
         self.cache.invalidate_by_prefix(f"physical-samples_{account_uuid}")
-        self.cache.invalidate_by_prefix("physical-samples")
+        self.invalidate_draft_physical_sample_caches()
 
         # Read the current state fresh so these reads don't repopulate the
         # cache with the pre-publish data.
@@ -4057,11 +4136,12 @@ class SparqlInterface:
             },
         )
 
-        if self.__run_logged_query(query):
+        is_published = self.__run_logged_query(query)
+        self.invalidate_all_physical_sample_caches()
+        if is_published:
             self.cache.invalidate_by_prefix("repository_statistics")
             self.cache.invalidate_by_prefix("reviews")
             self.cache.invalidate_by_prefix(f"physical-samples_{account_uuid}")
-            self.cache.invalidate_by_prefix("physical-samples")
             if not self.__physical_sample_is_published(container_uuid, sample_uuid):
                 self.log.error(
                     "Publishing physical sample %s did not change its state.", container_uuid
@@ -4088,7 +4168,7 @@ class SparqlInterface:
 
         # Prevent caches from playing a role.
         self.cache.invalidate_by_prefix(f"physical-samples_{account_uuid}")
-        self.cache.invalidate_by_prefix("physical-samples")
+        self.invalidate_draft_physical_sample_caches()
 
         # Read the current state fresh so this read doesn't repopulate the
         # cache with some pre-decline data.
@@ -4110,7 +4190,7 @@ class SparqlInterface:
         if self.__run_logged_query(query):
             self.cache.invalidate_by_prefix("reviews")
             self.cache.invalidate_by_prefix(f"physical-samples_{account_uuid}")
-            self.cache.invalidate_by_prefix("physical-samples")
+            self.invalidate_draft_physical_sample_caches()
             if self.__physical_sample_is_under_review(container_uuid):
                 self.log.error(
                     "Declining physical sample %s did not change its state.", container_uuid
@@ -4200,7 +4280,7 @@ class SparqlInterface:
         )
 
         self.cache.invalidate_by_prefix(f"physical-samples_{account_uuid}")
-        self.cache.invalidate_by_prefix("physical-samples")
+        self.invalidate_draft_physical_sample_caches()
 
         results = self.__run_logged_query(query)
         if results:
@@ -4341,7 +4421,7 @@ class SparqlInterface:
                 self.log.error("Failed to copy the keywords into draft %s.", draft_uuid)
 
         self.cache.invalidate_by_prefix(f"physical-samples_{account_uuid}")
-        self.cache.invalidate_by_prefix("physical-samples")
+        self.invalidate_draft_physical_sample_caches()
         return draft_uuid
 
     def physical_sample_creators(self, container_uuid, account_uuid, sample_uri=None):
