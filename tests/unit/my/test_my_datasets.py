@@ -53,6 +53,11 @@ def _deleted_draft(is_published=True, is_deleted=False, **_):
     return [] if is_deleted is False else [{**DRAFT, "is_deleted": True}]
 
 
+def _active_draft(is_deleted=False, **_):
+    """Return the draft, and nothing when asked for deleted drafts."""
+    return [] if is_deleted else [dict(DRAFT)]
+
+
 def _group(group_id=None, parent_id=None, **_):
     """Return the group with that ID, or the children of a parent group."""
     if group_id is not None:
@@ -78,6 +83,9 @@ def _returns(**overrides):
         "insert_dataset": (CONTAINER, DATASET),
         "update_item_list": True,
         "update_dataset_git_uuid": (True, "66666666-6666-4666-8666-666666666666"),
+        "soft_delete_dataset_draft": True,
+        "restore_dataset_draft": True,
+        "delete_dataset_draft": True,
         CREATE_DRAFT: DATASET,
         **overrides,
     }
@@ -96,6 +104,10 @@ NEW = "/new"
 SUBMITTED = "/submitted-for-review"
 EDIT = f"/{CONTAINER}/edit"
 VERSION = f"/{CONTAINER}/new-version-draft"
+DELETE = f"/{CONTAINER}/delete"
+RESTORE = f"/{CONTAINER}/restore"
+PURGE = f"/{CONTAINER}/delete-permanently"
+CONFIRMED = {"method": "POST", "form": {"confirm": "yes"}}
 INSERTED = ["insert_dataset", "update_item_list"]
 NOTHING = _returns(datasets=[])
 GIT_FAILURE = _returns(datasets=[WITHOUT_GIT], update_dataset_git_uuid=(False, None))
@@ -152,6 +164,79 @@ CASES = {
     "version-unknown": (_request(VERSION, NOTHING), 403, []),
     "version-malformed-id": (_request("/nope/new-version-draft"), 403, []),
     "version-db-failure": (_request(VERSION, VERSION_FAILURE), 500, [CREATE_DRAFT]),
+    "delete-already-deleted": (_request(DELETE, _returns(datasets=_deleted_draft)), 403, []),
+    "delete-db-failure": (
+        _request(DELETE, _returns(soft_delete_dataset_draft=False)),
+        404,
+        ["soft_delete_dataset_draft"],
+    ),
+    "restore-get": (_request(RESTORE), 405, []),
+    "restore-get-not-html": (_request(RESTORE, headers=NOT_HTML), 405, []),
+    "restore-not-deleted": (
+        _request(RESTORE, _returns(datasets=_active_draft), method="POST"),
+        403,
+        [],
+    ),
+    "restore-db-failure": (
+        _request(RESTORE, _returns(restore_dataset_draft=False), method="POST"),
+        500,
+        ["restore_dataset_draft"],
+    ),
+    "purge-wrong-confirm": (
+        _request(PURGE, method="POST", form={"confirm": "on"}),
+        200,
+        [],
+    ),
+    "purge-confirm-in-query": (_request(f"{PURGE}?confirm=yes", method="POST"), 200, []),
+    "purge-put-with-confirm": (
+        _request(PURGE, method="PUT", form={"confirm": "yes"}),
+        200,
+        [],
+    ),
+    "purge-not-deleted": (
+        _request(PURGE, _returns(datasets=_active_draft), **CONFIRMED),
+        403,
+        [],
+    ),
+    "purge-db-failure": (
+        _request(PURGE, _returns(delete_dataset_draft=False), **CONFIRMED),
+        500,
+        ["delete_dataset_draft"],
+    ),
+}
+REMOVALS = {
+    "delete": (DELETE, {}, "soft_delete_dataset_draft"),
+    "restore": (RESTORE, {"method": "POST"}, "restore_dataset_draft"),
+    "purge": (PURGE, CONFIRMED, "delete_dataset_draft"),
+}
+for _name, (_path, _options, _write) in REMOVALS.items():
+    CASES |= {
+        f"{_name}-owner": (_request(_path, **_options), 303, [_write]),
+        f"{_name}-collaborator": (
+            _request(_path, _shared(metadata_remove=True), **_options),
+            303,
+            [_write],
+        ),
+        f"{_name}-collaborator-denied": (
+            _request(_path, _shared(metadata_edit=True), **_options),
+            403,
+            [],
+        ),
+        f"{_name}-unknown": (_request(_path, NOTHING, **_options), 403, []),
+        f"{_name}-malformed-id": (
+            _request(_path.replace(CONTAINER, "nope"), **_options),
+            403,
+            [],
+        ),
+    }
+CASES |= {
+    "restore-anonymous": (_request(RESTORE, {}, token=None, method="POST"), 403, []),
+    "restore-not-html": (_request(RESTORE, headers=NOT_HTML, method="POST"), 406, []),
+    "restore-not-depositor": (
+        _request(RESTORE, _returns(is_depositor=False), method="POST"),
+        403,
+        [],
+    ),
 }
 PATHS = {
     "list": ("", 200, []),
@@ -159,12 +244,14 @@ PATHS = {
     "submitted": (SUBMITTED, 200, []),
     "edit": (EDIT, 200, []),
     "version": (VERSION, 302, []),
+    "delete": (DELETE, 303, ["soft_delete_dataset_draft"]),
+    "purge": (PURGE, 200, []),
 }
 for _name, (_path, _status, _writes) in PATHS.items():
     CASES[f"{_name}-anonymous"] = (_request(_path, {}, token=None), 403, [])
     CASES[f"{_name}-not-html"] = (_request(_path, headers=NOT_HTML), 406, [])
     CASES[f"{_name}-post"] = (_request(_path, method="POST"), _status, _writes)
-for _name in ("new", "submitted", "version"):
+for _name in ("new", "submitted", "version", "delete", "purge"):
     _path = PATHS[_name][0]
     CASES[f"{_name}-not-depositor"] = (_request(_path, _returns(is_depositor=False)), 403, [])
 
@@ -198,6 +285,15 @@ def test_new_version_redirect(monkeypatch, datasets, location):
     assert observed.location == location
 
 
+def test_permanent_delete_asks_for_confirmation(monkeypatch):
+    warning = "Nothing was deleted."
+    page = assert_parity(monkeypatch, _request(PURGE)).body.decode()
+    unconfirmed = assert_parity(monkeypatch, _request(PURGE, method="POST")).body.decode()
+    assert "Deleted dataset" in page
+    assert warning not in page
+    assert warning in unconfirmed
+
+
 UNEXPECTED = ["An unexpected error has occurred (HTTP 500)."]
 AUDITED = {
     "edit-unknown": (
@@ -215,7 +311,30 @@ AUDITED = {
     "new-db-failure": (_request(NEW, _returns(insert_dataset=(None, None))), UNEXPECTED),
     "edit-git-uuid-failure": (_request(EDIT, GIT_FAILURE), UNEXPECTED),
     "version-db-failure": (_request(VERSION, VERSION_FAILURE), UNEXPECTED),
+    "delete-db-failure": (_request(DELETE, _returns(soft_delete_dataset_draft=False)), []),
+    "restore-db-failure": (
+        _request(RESTORE, _returns(restore_dataset_draft=False), method="POST"),
+        UNEXPECTED,
+    ),
+    "purge-db-failure": (
+        _request(PURGE, _returns(delete_dataset_draft=False), **CONFIRMED),
+        UNEXPECTED,
+    ),
 }
+for _name, _action in {
+    "delete": "delete",
+    "restore": "restore",
+    "purge": "permanently delete",
+}.items():
+    _path, _options, _ = REMOVALS[_name]
+    AUDITED[f"{_name}-unknown"] = (
+        _request(_path, NOTHING, **_options),
+        [f"account:owner-1 attempted to {_action} dataset:{CONTAINER}."],
+    )
+    AUDITED[f"{_name}-collaborator-denied"] = (
+        _request(_path, _shared(metadata_edit=True), **_options),
+        [f"account:owner-1 attempted action requiring 'metadata_remove' on {DATASET}."],
+    )
 
 
 @pytest.mark.parametrize("stack", [legacy, new], ids=["legacy", "new"])

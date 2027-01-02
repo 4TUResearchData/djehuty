@@ -14,11 +14,19 @@ from djehuty.services.datasets import (
 )
 from djehuty.services.drafts import groups_for_account
 from djehuty.services.git import add_or_update_git_uuid_for_dataset
-from djehuty.services.permissions import account_can_use_igsn, permission_record
+from djehuty.services.permissions import account_can_use_igsn, is_permitted, permission_record
 from djehuty.utils.convenience import value_or_none
-from djehuty.views.my.dependencies import depositor_account, session_account
+from djehuty.views.my.dependencies import depositor_account, get_form_value, session_account
 from djehuty.views.my.docs import route
-from djehuty.views.rendering import accepts_html, error_406, error_500, html_error, render_page
+from djehuty.views.rendering import (
+    ViewError,
+    accepts_html,
+    error_405,
+    error_406,
+    error_500,
+    html_error,
+    render_page,
+)
 from djehuty.web.config import config
 
 router = APIRouter()
@@ -187,3 +195,121 @@ def create_dataset_version(dataset_id: str, request: Request, db=Depends(get_db)
     if outcome is VersionOutcome.DELETED_DRAFT_EXISTS:
         return RedirectResponse("/my/datasets", status_code=302)
     return RedirectResponse(f"/my/datasets/{container_uuid}/edit", status_code=302)
+
+
+def _removable_draft(
+    request: Request, db, account_uuid, dataset_id, action: str, is_deleted: bool
+) -> dict:
+    """Return the draft if the account may remove it, or raise a 403 response."""
+    dataset = dataset_by_id_or_uuid(
+        db, dataset_id, account_uuid, is_published=False, is_deleted=is_deleted
+    )
+    if dataset is None:
+        # NOTE: Kept as is for legacy parity, should be 404.
+        message = f"account:{account_uuid} attempted to {action} dataset:{dataset_id}."
+        raise ViewError(html_error(request, db, 403, audit_message=message))
+    if not is_permitted(db, account_uuid, dataset, "dataset", "metadata_remove"):
+        message = (
+            f"account:{account_uuid} attempted action requiring 'metadata_remove' "
+            f"on {dataset['uuid']}."
+        )
+        raise ViewError(html_error(request, db, 403, audit_message=message))
+    return dataset
+
+
+@route(
+    router,
+    "/my/datasets/{dataset_id}/delete",
+    method="GET",
+    summary="Delete a dataset draft",
+    description=(
+        "Move a draft to the deleted drafts and redirect to the list. Collaborators need the "
+        "`metadata_remove` permission."
+    ),
+    codes=(303, 403, 404, 406),
+)
+def delete_dataset(dataset_id: str, request: Request, db=Depends(get_db)):
+    if not accepts_html(request):
+        return error_406("text/html")
+    account_uuid = depositor_account(request, db)
+
+    dataset = _removable_draft(request, db, account_uuid, dataset_id, "delete", is_deleted=False)
+    if not db.soft_delete_dataset_draft(
+        dataset["container_uuid"], dataset["uuid"], account_uuid, dataset["account_uuid"]
+    ):
+        # NOTE: Kept as is for legacy parity, should be 500.
+        return html_error(request, db, 404)
+    return RedirectResponse("/my/datasets", status_code=303)
+
+
+@route(
+    router,
+    "/my/datasets/{dataset_id}/restore",
+    method="POST",
+    summary="Restore a deleted dataset draft",
+    description=(
+        "Restore a deleted draft and redirect to the list. Collaborators need the "
+        "`metadata_remove` permission."
+    ),
+    codes=(303, 403, 405, 406, 500),
+)
+def restore_dataset(dataset_id: str, request: Request, db=Depends(get_db)):
+    if request.method != "POST":
+        return error_405("POST")
+    if not accepts_html(request):
+        return error_406("text/html")
+    account_uuid = depositor_account(request, db)
+
+    dataset = _removable_draft(request, db, account_uuid, dataset_id, "restore", is_deleted=True)
+    if not db.restore_dataset_draft(
+        dataset["container_uuid"], dataset["uuid"], account_uuid, dataset["account_uuid"]
+    ):
+        return error_500(HTTP_500_AUDIT)
+    return RedirectResponse("/my/datasets", status_code=303)
+
+
+@route(
+    router,
+    "/my/datasets/{dataset_id}/delete-permanently",
+    method="POST",
+    summary="Permanently delete a dataset draft",
+    description=(
+        "Permanently delete a deleted draft and redirect to the list. Takes the form field "
+        "`confirm`. Show the confirmation page again unless it is `yes`. Collaborators need the "
+        "`metadata_remove` permission."
+    ),
+    codes=(200, 303, 403, 406, 500),
+    also=(),
+)
+@route(
+    router,
+    "/my/datasets/{dataset_id}/delete-permanently",
+    method="GET",
+    summary="Permanent delete confirmation",
+    description=(
+        "Show the confirmation page to permanently delete a deleted draft. Collaborators need the "
+        "`metadata_remove` permission."
+    ),
+    codes=(200, 403, 406),
+    also=("HEAD", "PUT", "PATCH", "DELETE"),
+)
+def delete_dataset_permanently(dataset_id: str, request: Request, db=Depends(get_db)):
+    if not accepts_html(request):
+        return error_406("text/html")
+    account_uuid = depositor_account(request, db)
+
+    dataset = _removable_draft(
+        request, db, account_uuid, dataset_id, "permanently delete", is_deleted=True
+    )
+    template = "depositor/delete-dataset-permanently.html"
+    if request.method != "POST":
+        return render_page(request, db, template, dataset=dataset)
+    if get_form_value(request, "confirm") != "yes":
+        error = "Please tick the confirmation box. Nothing was deleted."
+        return render_page(request, db, template, dataset=dataset, error=error)
+
+    if not db.delete_dataset_draft(
+        dataset["container_uuid"], dataset["uuid"], account_uuid, dataset["account_uuid"]
+    ):
+        return error_500(HTTP_500_AUDIT)
+    return RedirectResponse("/my/datasets", status_code=303)

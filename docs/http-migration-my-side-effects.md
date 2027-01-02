@@ -15,9 +15,9 @@ No side effects: `/my/dashboard`.
 |---|---|---|
 | `/my/datasets/new` | `ui_new_dataset` | `insert_dataset`, `update_item_list` (authors) |
 | `/my/datasets/<id>/edit` | `ui_edit_dataset` | `update_dataset_git_uuid` if the dataset has no Git UUID. Audit log if there is no draft or a collaborator lacks `metadata_read` |
-| `/my/datasets/<id>/delete` | `ui_delete_dataset` | `soft_delete_dataset_draft`. Audit log if there is no draft |
-| `/my/datasets/<id>/restore` | `ui_restore_dataset` | `restore_dataset_draft`. Audit log if there is no soft-deleted draft |
-| `/my/datasets/<id>/delete-permanently` | `ui_delete_dataset_permanently` | `delete_dataset_draft` on POST with `confirm=yes`. Audit log if there is no soft-deleted draft |
+| `/my/datasets/<id>/delete` | `ui_delete_dataset` | `soft_delete_dataset_draft`. Audit log if there is no draft or a collaborator lacks `metadata_remove` |
+| `/my/datasets/<id>/restore` | `ui_restore_dataset` | `restore_dataset_draft` on POST. Audit log if there is no soft-deleted draft or a collaborator lacks `metadata_remove` |
+| `/my/datasets/<id>/delete-permanently` | `ui_delete_dataset_permanently` | `delete_dataset_draft` on POST with `confirm=yes`. Audit log if there is no soft-deleted draft or a collaborator lacks `metadata_remove` |
 | `/my/datasets/<id>/new-version-draft` | `ui_new_version_draft_dataset` | `create_draft_from_published_dataset` if there is no draft. Audit log if there is no published dataset |
 | `/my/datasets/<uuid>/private_links` | `ui_dataset_private_links` | Audit log if the dataset is not found |
 | `/my/datasets/<uuid>/private_link/new` | `ui_dataset_new_private_link` | `insert_private_link` on POST, under the `PRIVATE_LINKS` lock. Audit log if the dataset is not found |
