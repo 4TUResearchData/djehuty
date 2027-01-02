@@ -20,7 +20,7 @@ from config import BASE_URL
 from helpers.accounts import get_non_admin_account_uuid
 from helpers.dataset import create_draft_dataset, get_container_uuid_from_url
 from helpers.impersonation import impersonate, stop_impersonation
-from helpers.publish import fill_required_fields_and_publish
+from helpers.publish import create_private_link, fill_required_fields_and_publish
 from pages.dataset_editor_page import DatasetEditorPage
 from playwright.sync_api import Page, expect
 
@@ -120,6 +120,23 @@ class TestEditDataset:
 
         # Clean up
         editor.delete()
+
+    def test_list_in_description_has_bullets(self, authenticated_page: Page, screenshot):
+        """A bullet list in the description should look like one on the landing page."""
+        page = authenticated_page
+        container_uuid = get_container_uuid_from_url(create_draft_dataset(page))
+        response = page.request.put(
+            f"/v2/account/articles/{container_uuid}",
+            data={"description": "<p>Files:</p><ul><li>one</li><li>two</li></ul>"},
+        )
+        assert response.ok, f"Set description failed: {response.status} {response.text()}"
+
+        page.goto(f"/private_datasets/{create_private_link(page, container_uuid)}")
+        page.wait_for_load_state("domcontentloaded")
+        screenshot(page, "description-bullets")
+
+        expect(page.locator("#description li")).to_have_text(["one", "two"])
+        expect(page.locator("#description ul")).to_have_css("list-style-type", "disc")
 
     def test_edit_title_reflected_in_drafts_list(self, authenticated_page: Page, screenshot):
         """A saved title should appear in the drafts list on /my/datasets."""
