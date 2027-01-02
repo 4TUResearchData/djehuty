@@ -2,6 +2,7 @@ const enable_subcategories = true;
 const page_size = 100;
 const max_parameter_length = 255;
 let filter_info = {};
+let search_request = null;
 
 class PagePreferences {
     constructor() {
@@ -227,7 +228,6 @@ function toggle_sort_by(sort_by) {
     }
 
     jQuery('#sort-by').val(sort_by);
-    sort_search_results(sort_by);
 
     let page_preferences = new PagePreferences();
     page_preferences.save("sort_by", sort_by);
@@ -469,6 +469,11 @@ function register_event_handlers() {
     jQuery('#sort-by').change(function() {
         let sort_by = jQuery('#sort-by').val();
         toggle_sort_by(sort_by);
+
+        let url = new URL(window.location.href);
+        url.searchParams.delete("page");
+        window.history.replaceState(null, "", url);
+        load_search_results();
     });
 }
 
@@ -627,6 +632,10 @@ function load_search_results() {
         request_params["item_type"] = url_params["datatypes"];
     }
 
+    let sort_by = jQuery("#sort-by").val();
+    request_params["order"] = sort_by.startsWith("title_") ? "title" : "timeline_posted";
+    request_params["order_direction"] = sort_by.endsWith("_asc") ? "asc" : "desc";
+
     if ("searchscope" in url_params && typeof(url_params["searchscope"]) === "string" && url_params["searchscope"].length > 0) {
         request_params["search_scope"] = _split_comma_separated_string(url_params["searchscope"]);
     } else {
@@ -686,10 +695,14 @@ function load_search_results() {
     request_params["is_latest"] = 1;
     request_params["page"] = "page" in url_params ? url_params["page"] : 1;
 
+    if (search_request !== null) {
+        search_request.abort();
+    }
+
     jQuery("#search-loader").show();
     jQuery("#search-error").hide();
 
-    jQuery.ajax({
+    search_request = jQuery.ajax({
         url:         target_api_url,
         type:        "POST",
         contentType: "application/json",
@@ -713,6 +726,7 @@ function load_search_results() {
             jQuery("#search-error").show();
         }
     }).fail(function (jqXHR, status, error) {
+        if (status === "abort") { return; }
         let error_message = `Failed to get search results` +
                             `<br><br>status: ${status}` +
                             `<br>reason: ${error}`;
@@ -750,7 +764,7 @@ function render_search_results(data, page_number) {
             preview_thumb = item.thumb;
         }
 
-        let posted_date = item.timeline.posted;
+        let posted_date = item.timeline.posted || "unknown date";
         if (posted_date.includes("T")) {
             posted_date = posted_date.split("T")[0];
         }
@@ -786,7 +800,6 @@ function render_search_results(data, page_number) {
     jQuery(".search-results-pager").html(html_pager);
 
     update_search_results_count(data, page_number);
-    // Sort the search results by the selected sort_by.
     load_search_preferences();
 }
 
@@ -862,81 +875,6 @@ function load_search_preferences() {
     } else {
         toggle_sort_by("date_dsc");
     }
-}
-
-function sort_search_results(sort_by) {
-    let search_results_list = jQuery(".corporate-identity-table");
-    // the first <tr> is the header row, so find the second <tr>
-    let list_items = search_results_list.find("tr:gt(0)").get();
-
-    try {
-        list_items.sort(function(a, b) {
-            // title: column 1, date: column 2
-            let keyA = null;
-            let keyB = null;
-
-            if (sort_by.startsWith("date_")) {
-                keyA = jQuery(a).children("td").eq(1).text();
-                keyB = jQuery(b).children("td").eq(1).text();
-                keyA = new Date(keyA);
-                keyB = new Date(keyB);
-            } else if (sort_by.startsWith("title_")) {
-                keyA = jQuery(a).children("td").eq(0).text();
-                keyB = jQuery(b).children("td").eq(0).text();
-                // Sometimes, the title has leading/trailing spaces.
-                keyA = keyA.trim().toLowerCase();
-                keyB = keyB.trim().toLowerCase();
-            }
-            if (keyA < keyB) return -1;
-            if (keyA > keyB) return 1;
-            return 0;
-        });
-
-        if (sort_by.endsWith("_dsc")) {
-            list_items.reverse();
-        }
-        jQuery.each(list_items, function(i, row) {
-            search_results_list.append(row);
-        });
-    } catch (error) {}
-
-    //
-    // Sort the tile view
-    //
-    let search_results_tiles = jQuery("#search-results-tile-view");
-    let tile_items = search_results_tiles.find(".tile-item").get();
-
-    try {
-        tile_items.sort(function(a, b) {
-            let keyA = null;
-            let keyB = null;
-
-            if (sort_by.startsWith("date_")) {
-                keyA = jQuery(a).children("div").eq(2).text();
-                keyB = jQuery(b).children("div").eq(2).text();
-                keyA = keyA.split(" ").pop();
-                keyB = keyB.split(" ").pop();
-                keyA = new Date(keyA);
-                keyB = new Date(keyB);
-            } else if (sort_by.startsWith("title_")) {
-                keyA = jQuery(a).children("div").eq(1).text();
-                keyB = jQuery(b).children("div").eq(1).text();
-                // Sometimes, the title has leading/trailing spaces.
-                keyA = keyA.trim().toLowerCase();
-                keyB = keyB.trim().toLowerCase();
-            }
-            if (keyA < keyB) return -1;
-            if (keyA > keyB) return 1;
-            return 0;
-        });
-
-        if (sort_by.endsWith("_dsc")) {
-            tile_items.reverse();
-        }
-        jQuery.each(tile_items, function(i, tile) {
-            search_results_tiles.append(tile);
-        });
-    } catch (error) {}
 }
 
 function trim_single_word(word) {

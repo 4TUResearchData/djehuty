@@ -9567,13 +9567,11 @@ class WebServer:
             if search_scope is not None:
                 search_scope = validator.search_filters({"scope": search_scope})
 
-            if record["search_for"] is not None:
-                record["search_for_raw"] = html_to_plaintext (record["search_for"])
-                search_tokens = re.findall(r'[^" ]+|"[^"]+"|\([^)]+\)', record["search_for"])
-                search_tokens = [s.strip('"') for s in search_tokens]
-                record["search_for"] = { "operator": search_operator,
-                                         "search_for": search_tokens,
-                                         "scope": search_scope}
+            search_tokens = re.findall(r'[^" ]+|"[^"]+"|\([^)]+\)', record["search_for"] or "")
+            search_tokens = [s.strip('"') for s in search_tokens]
+            record["search_for"] = { "operator": search_operator,
+                                     "search_for": search_tokens,
+                                     "scope": search_scope}
 
             if record["licenses"] is not None:
                 validator.array_value    (record, "licenses")

@@ -21,6 +21,49 @@ from djehuty.utils.constants import datetime_format
 from djehuty.web import cache
 from djehuty.web.config import config
 
+SEARCH_SCOPES = {
+    "title": "djht:title",
+    "description": "djht:description",
+    "tag": "djht:tags/rdf:rest*/rdf:first",
+    "author": "djht:authors/rdf:rest*/rdf:first/djht:full_name",
+}
+
+SEARCH_COLUMNS = {
+    **{
+        name: f"?dataset djht:{name}"
+        for name in (
+            "codecheck_certificate_doi",
+            "created_date",
+            "defined_type",
+            "defined_type_name",
+            "doi",
+            "format",
+            "git_uuid",
+            "group_id",
+            "handle",
+            "modified_date",
+            "organizations",
+            "published_date",
+            "resource_doi",
+            "size",
+            "title",
+            "version",
+        )
+    },
+    "dataset_id": "?container_uri djht:dataset_id",
+    "institution_id": "?account djht:institution_id",
+    "license_id": "?dataset djht:license/djht:id",
+    "timeline_first_online": "?container_uri djht:first_online_date",
+    "timeline_posted": "?dataset djht:posted_date",
+    "timeline_publisher_publication": "?dataset djht:publisher_publication_date",
+    "timeline_revision": "?dataset djht:revision_date",
+    "timeline_submission": "?dataset djht:submission_date",
+    "total_cites": "?container_uri djht:total_cites",
+    "total_downloads": "?container_uri djht:total_downloads",
+    "total_shares": "?container_uri djht:total_shares",
+    "total_views": "?container_uri djht:total_views",
+}
+
 
 def rdflib_network_audit_hook(name, arguments):
     """Event handler to audit making unexpected network connections."""
@@ -438,6 +481,91 @@ class SparqlInterface:
 
         return filters
 
+    def __search_published_datasets(
+        self,
+        search_for,
+        filters,
+        categories=None,
+        is_latest=False,
+        is_deleted=False,
+        order=None,
+        order_direction=None,
+        limit=None,
+        offset=None,
+        return_count=False,
+        use_cache=True,
+    ):
+        """Procedure to find one page of published datasets, then their details."""
+
+        def run(query):
+            if use_cache:
+                return self.__run_query(query, query, "datasets")
+            return self.__run_query(query)
+
+        words = [word for word in search_for["search_for"] if word]
+        scopes = search_for["scope"] or SEARCH_SCOPES
+        text_matches = []
+        if words:
+            condition = " && ".join(
+                rdf.sparql_contains_filter("text", word, decapsulate=True) for word in words
+            )
+            text_matches = [(SEARCH_SCOPES[scope], condition) for scope in scopes]
+
+        if order not in SEARCH_COLUMNS:
+            order, order_direction = "timeline_posted", "desc"
+
+        matches = run(
+            self.__query_from_template(
+                "dataset_search",
+                {
+                    "text_matches": text_matches,
+                    "categories": categories,
+                    "filters": filters,
+                    "filter_columns": [
+                        (name, path)
+                        for name, path in SEARCH_COLUMNS.items()
+                        if f"?{name}" in filters
+                    ],
+                    "is_latest": is_latest,
+                    "is_deleted": is_deleted,
+                    "return_count": return_count,
+                    "order": order,
+                    "sort_path": SEARCH_COLUMNS[order],
+                    "sort_direction": "ASC" if (order_direction or "").lower() == "asc" else "DESC",
+                    "limit": 10 if limit is None else limit,
+                    "offset": offset,
+                },
+            )
+        )
+        if return_count or not matches:
+            return matches
+
+        uris = list(dict.fromkeys(match["dataset"] for match in matches))
+        details = {}
+        for start in range(0, len(uris), 100):
+            query = self.__query_from_template(
+                "datasets",
+                {
+                    "dataset_uris": uris[start : start + 100],
+                    "categories": None,
+                    "collection_uri": None,
+                    "account_uuid": None,
+                    "is_latest": is_latest,
+                    "is_published": True,
+                    "is_under_review": None,
+                    "is_deleted": is_deleted,
+                    "private_link_id_string": None,
+                    "search_for_raw": None,
+                    "uses_tag": False,
+                    "filters": None,
+                    "return_count": False,
+                },
+            )
+            for record in run(query):
+                details.setdefault(record["uri"], record)
+
+        return [details[uri] for uri in uris if uri in details]
+
     def datasets(
         self,
         account_uuid=None,
@@ -480,6 +608,17 @@ class SparqlInterface:
     ):
         """Procedure to retrieve version(s) of datasets."""
 
+        is_public_search = (
+            isinstance(search_for, dict)
+            and bool(is_latest or is_published)
+            and account_uuid is None
+            and collection_uri is None
+            and private_link_id_string is None
+            and is_under_review is None
+            and is_restricted is None
+            and is_embargoed is None
+        )
+
         filters = rdf.sparql_filter(
             "container_uri", rdf.uuid_to_uri(container_uuid, "container"), is_uri=True
         )
@@ -508,7 +647,8 @@ class SparqlInterface:
         if isinstance(search_for, list):
             filters += self.__search_query_to_sparql_filters_v2(search_for, search_format)
         elif isinstance(search_for, dict):
-            filters += self.__search_query_to_sparql_filters_v3(search_for)
+            if not is_public_search:
+                filters += self.__search_query_to_sparql_filters_v3(search_for)
             filters += rdf.sparql_contains_filter("format", search_format)
 
         if is_software is not None:
@@ -531,9 +671,25 @@ class SparqlInterface:
             filters += rdf.sparql_bound_filter("modified_date")
             filters += f"FILTER (STR(?modified_date) > STR({modified_since_safe}))\n"
 
+        if is_public_search:
+            return self.__search_published_datasets(
+                search_for,
+                filters,
+                categories=categories,
+                is_latest=is_latest,
+                is_deleted=is_deleted,
+                order=order,
+                order_direction=order_direction,
+                limit=limit,
+                offset=offset,
+                return_count=return_count,
+                use_cache=use_cache,
+            )
+
         query = self.__query_from_template(
             "datasets",
             {
+                "dataset_uris": None,
                 "categories": categories,
                 "collection_uri": collection_uri,
                 "account_uuid": account_uuid,
@@ -1236,9 +1392,13 @@ class SparqlInterface:
                 "filters": filters,
                 "is_latest": is_latest,
                 "is_published": is_published,
+                "order": order,
                 "private_link_id_string": private_link_id_string,
+                "sort_direction": "ASC" if (order_direction or "").lower() == "asc" else "DESC",
             },
         )
+        if order in ("title", "timeline_posted"):
+            order = None
         query += rdf.sparql_suffix(order, order_direction, limit, offset)
 
         if use_cache:

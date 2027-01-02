@@ -224,6 +224,44 @@ class TestSearchSort:
 
         assert search.get_tile_count() > 0
 
+    @pytest.mark.parametrize(
+        ("option", "order", "direction"),
+        [
+            ("date_asc", "timeline_posted", "asc"),
+            ("title_asc", "title", "asc"),
+            ("title_dsc", "title", "desc"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("path", "endpoint"),
+        [
+            ("/search?page=2", "/v3/datasets/search"),
+            ("/search?datatypes=collection&page=2", "/v2/collections/search"),
+        ],
+        ids=["datasets", "collections"],
+    )
+    def test_sort_asks_the_server_for_the_first_page(
+        self, page: Page, screenshot, path, endpoint, option, order, direction
+    ):
+        """Changing the order should start at page 1 of the newly sorted results."""
+        search = SearchPage(page)
+        search.navigate(path)
+        search.wait_for_results()
+
+        with page.expect_response(lambda r: r.url.endswith(endpoint)) as response:
+            search.select_sort(option)
+        search.wait_for_results()
+        screenshot(page, f"sorted-by-server-{endpoint.split('/')[2]}-{option}")
+
+        body = response.value.request.post_data_json
+        assert (body["order"], body["order_direction"], body["page"]) == (order, direction, 1)
+        assert "page=" not in page.url
+
+        shown = [title.strip() for title in page.locator(".tile-title").all_inner_texts()]
+        assert shown == [record["title"].strip() for record in response.value.json()]
+        if order == "title":
+            assert shown == sorted(shown, key=str.lower, reverse=direction == "desc")
+
     def test_default_sort_is_date_new_first(self, page: Page, screenshot):
         """The default selected sort option should be 'Date (New First)'."""
         search = SearchPage(page)

@@ -48,6 +48,7 @@ class ErrorResponse(BaseModel):
 
 OrderField = Literal[
     "published_date",
+    "timeline_posted",
     "modified_date",
     "created_date",
     "title",
