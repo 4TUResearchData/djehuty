@@ -14,7 +14,7 @@ No side effects: `/my/dashboard`.
 | Route | Legacy handler | Side effects |
 |---|---|---|
 | `/my/datasets/new` | `ui_new_dataset` | `insert_dataset`, `update_item_list` (authors) |
-| `/my/datasets/<id>/edit` | `ui_edit_dataset` | `update_dataset_git_uuid` if the dataset has no Git UUID. Audit log if there is no draft |
+| `/my/datasets/<id>/edit` | `ui_edit_dataset` | `update_dataset_git_uuid` if the dataset has no Git UUID. Audit log if there is no draft or a collaborator lacks `metadata_read` |
 | `/my/datasets/<id>/delete` | `ui_delete_dataset` | `soft_delete_dataset_draft`. Audit log if there is no draft |
 | `/my/datasets/<id>/restore` | `ui_restore_dataset` | `restore_dataset_draft`. Audit log if there is no soft-deleted draft |
 | `/my/datasets/<id>/delete-permanently` | `ui_delete_dataset_permanently` | `delete_dataset_draft` on POST with `confirm=yes`. Audit log if there is no soft-deleted draft |

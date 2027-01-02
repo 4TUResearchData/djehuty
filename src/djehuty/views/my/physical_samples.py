@@ -142,7 +142,6 @@ def edit_physical_sample(container_uuid: str, request: Request, db=Depends(get_d
         "depositor/edit-physical-sample.html",
         object=sample,
         account=db.account_by_uuid(sample["account_uuid"]),
-        # NOTE: Should be the account record. As in legacy, the UUID always gives every group.
         groups=groups_for_account(db, sample["account_uuid"]),
         categories=db.categories_tree(),
         draft_doi=f"{config.igsn_prefix}/{container_uuid}",
