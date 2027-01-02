@@ -1,4 +1,4 @@
-"""Private link pages of datasets and collections. AS-IS port of the legacy handlers."""
+"""Serve the private link pages of datasets and collections."""
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
@@ -30,7 +30,7 @@ FORM_FIELDS = ("whom", "purpose", "anonymize_link", "expires_date")
 
 
 def _checked_account(request: Request, db, item_uuid) -> str:
-    """Return the acting account UUID, or raise the legacy 406, 403 or 404."""
+    """Return the acting account UUID, or raise a 406, 403 or 404 response."""
     if not accepts_html(request):
         raise ViewError(error_406("text/html"))
     account_uuid = session_account(request, db)

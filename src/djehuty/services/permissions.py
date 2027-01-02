@@ -1,10 +1,11 @@
-"""Collaborative-permission decision logic (framework-neutral).
+"""Permission decision logic (framework-neutral).
 
 No HTTP or framework types belong here: the API layer turns a denial into a
 403, the git service into a 404.
 """
 
 from djehuty.utils.convenience import value_or
+from djehuty.web.config import config
 
 
 def is_permitted(db, account_uuid, item, item_type, permissions) -> bool:
@@ -30,3 +31,22 @@ def is_permitted(db, account_uuid, item, item_type, permissions) -> bool:
     if isinstance(permissions, str):
         permissions = [permissions]
     return all(value_or(record, permission, False) for permission in permissions)
+
+
+def account_can_use_igsn(db, account_uuid) -> bool:
+    """Return True when IGSN is enabled and the account's domain is allowed.
+
+    Allow every account when ``config.igsn_allowed_domains`` is empty.
+    """
+    if not (config.supports_igsn and config.igsn_enabled):
+        return False
+    if not config.igsn_allowed_domains:
+        return True
+    account = db.account_by_uuid(account_uuid)
+    if account is None or "domain" not in account:
+        return False
+    domain = account["domain"]
+    return any(
+        domain == allowed or domain.endswith(f".{allowed}")
+        for allowed in config.igsn_allowed_domains
+    )

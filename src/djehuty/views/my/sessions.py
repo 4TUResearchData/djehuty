@@ -1,4 +1,4 @@
-"""Session and API token pages (``/my/sessions/*``). AS-IS port of the legacy handlers."""
+"""Serve the session and API token pages under ``/my/sessions``."""
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import PlainTextResponse, RedirectResponse
@@ -186,4 +186,5 @@ def activate(session_uuid: str, request: Request, db=Depends(get_db)):
             message = f"session:{session_uuid} invalidated due to wrong MFA."
             return html_error(request, db, 403, audit_message=message)
 
+    # NOTE: Should be 500 for a failed update. As in legacy, UPDATE_FAILED also answers 405.
     return error_405(["GET", "POST"])

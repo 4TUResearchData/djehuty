@@ -1,4 +1,4 @@
-"""Profile pages (``/my/profile*``). AS-IS port of the legacy handlers."""
+"""Serve the profile pages under ``/my/profile``."""
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse

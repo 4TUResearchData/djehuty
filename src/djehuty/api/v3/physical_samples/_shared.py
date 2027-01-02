@@ -4,8 +4,6 @@ from typing import Annotated
 
 from fastapi import Path
 
-from djehuty.web.config import config
-
 # Physical samples are not versioned: the "container" is the sample's identity.
 # container_uuid is that version-independent id — the public
 # /physical_sample/<id> URL and the IGSN both use it.
@@ -78,37 +76,6 @@ def _resolve_physical_sample(
         return None
 
 
-def _editable_physical_sample_draft(db, container_uuid, account_uuid):
-    """Return the container's draft, creating one from the published record when
-    only a published version exists (an update). Faithful to the legacy
-    ``__editable_physical_sample_draft`` — returns None when neither exists.
-    """
-    try:
-        return db.physical_samples(
-            container_uuid=container_uuid,
-            account_uuid=account_uuid,
-            is_published=False,
-            is_latest=False,
-        )[0]
-    except IndexError:
-        pass
-
-    # No draft yet: this is an update of a published sample. Copy the published
-    # record into a fresh draft (same container, same IGSN).
-    if db.create_draft_from_published_physical_sample(container_uuid, account_uuid) is None:
-        return None
-
-    try:
-        return db.physical_samples(
-            container_uuid=container_uuid,
-            account_uuid=account_uuid,
-            is_published=False,
-            is_latest=False,
-        )[0]
-    except IndexError:
-        return None
-
-
 def _category_list_from_request_input(db, parameters):
     """Return ``(categories, errors)`` from a request body's ``categories``.
 
@@ -142,27 +109,3 @@ def _category_list_from_request_input(db, parameters):
             records[index] = {"uuid": record}
 
     return records, None
-
-
-def _account_can_use_igsn(db, account_uuid):
-    """True when IGSN is enabled and the account may use it.
-
-    The feature must be configured (a prefix is set) and enabled, and -- when an
-    allow-list is configured -- the account's e-mail domain must match an entry in
-    ``config.igsn_allowed_domains``, either exactly or as a subdomain of it. An
-    empty allow-list permits every depositor.
-    """
-    if not (config.supports_igsn and config.igsn_enabled):
-        return False
-    if not config.igsn_allowed_domains:
-        return True
-    account = db.account_by_uuid(account_uuid)
-    if account is None:
-        return False
-    if "domain" in account:
-        domain = account["domain"]
-        return any(
-            domain == allowed or domain.endswith(f".{allowed}")
-            for allowed in config.igsn_allowed_domains
-        )
-    return False

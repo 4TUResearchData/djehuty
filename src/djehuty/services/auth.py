@@ -1,4 +1,4 @@
-"""Authentication flows shared by the HTTP views."""
+"""Activate 2FA sessions and connect ORCID iDs."""
 
 import logging
 from enum import Enum, auto

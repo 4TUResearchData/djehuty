@@ -1,4 +1,4 @@
-"""Creating, deleting and expiring private links to datasets and collections."""
+"""Create, delete and expire private links to datasets and collections."""
 
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -16,6 +16,7 @@ LIFETIMES = {
 }
 
 
+# Inserting reads the existing links and appends to them, so two at once could lose a link.
 @contextmanager
 def _private_links_lock():
     _process_locks.lock(LockTypes.PRIVATE_LINKS)

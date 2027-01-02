@@ -158,7 +158,7 @@ def html_error(
 
 
 def html_error_400(request: Request, db, message: str, code: str) -> Response:
-    """Port of legacy ``error_400``: HTML page or JSON by Accept."""
+    """Return a 400 response as an HTML page or JSON, depending on Accept."""
     errors = {"message": message, "code": code}
     if _accepts_content_type(request, "text/html", strict=True):
         return render_page(request, db, "400.html", status_code=400, message=errors)
@@ -180,14 +180,14 @@ def html_authorization_failed(request: Request, db) -> Response:
 
 
 def error_405(allowed_methods) -> Response:
-    """Port of legacy ``error_405``."""
+    """Return a 405 response that lists the allowed methods."""
     response = PlainTextResponse(f"Acceptable methods: {allowed_methods}", status_code=405)
     response.headers["Server"] = config.site_name
     return response
 
 
 def respond_205() -> Response:
-    """Port of legacy ``respond_205``."""
+    """Return an empty 205 response."""
     response = Response(content=b"", status_code=205)
     response.headers["Server"] = config.site_name
     return response

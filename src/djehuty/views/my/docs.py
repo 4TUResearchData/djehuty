@@ -1,8 +1,4 @@
-"""Route registration with OpenAPI descriptions for the ``/my/*`` views.
-
-Most legacy handlers answer on any method. Only the method the UI uses is
-documented, the others are registered hidden.
-"""
+"""Register the ``/my`` routes with their OpenAPI descriptions."""
 
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse

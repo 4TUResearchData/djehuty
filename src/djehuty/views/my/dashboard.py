@@ -1,9 +1,9 @@
-"""The depositor dashboard (``/my/dashboard``). AS-IS port of legacy ``ui_dashboard``."""
+"""Serve the depositor dashboard under ``/my/dashboard``."""
 
 from fastapi import APIRouter, Depends, Request
 
 from djehuty.api.dependencies import get_db
-from djehuty.api.v3.physical_samples._shared import _account_can_use_igsn
+from djehuty.services.permissions import account_can_use_igsn
 from djehuty.utils.convenience import pretty_print_size
 from djehuty.views.my.dependencies import session_account
 from djehuty.views.my.docs import route
@@ -55,5 +55,5 @@ def dashboard(request: Request, db=Depends(get_db)):
         requested_quota=requested_quota,
         percentage_used=percentage_used,
         sessions=db.sessions(account_uuid),
-        can_use_igsn=_account_can_use_igsn(db, account_uuid),
+        can_use_igsn=account_can_use_igsn(db, account_uuid),
     )

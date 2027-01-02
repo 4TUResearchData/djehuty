@@ -1,8 +1,4 @@
-"""Account resolution for the ``/my/*`` views.
-
-These are called from inside the handlers instead of being injected, because
-the order of 405, 406, 404 and authentication differs per legacy handler.
-"""
+"""Read the request and resolve the account for the ``/my`` views."""
 
 import json
 import logging
@@ -74,7 +70,7 @@ def account_uuid_from_request(request: Request, db) -> str | None:
 
 
 def session_account(request: Request, db) -> str:
-    """Return the acting account UUID, or raise the legacy 403."""
+    """Return the acting account UUID, or raise a 403 response."""
     account_uuid = account_uuid_from_request(request, db)
     if account_uuid is None:
         raise ViewError(html_authorization_failed(request, db))
@@ -82,8 +78,9 @@ def session_account(request: Request, db) -> str:
 
 
 def depositor_account(request: Request, db) -> str:
-    """Return the acting account UUID of a depositor, or raise the legacy 403."""
+    """Return the acting account UUID of a depositor, or raise a 403 response."""
     account_uuid = account_uuid_from_request(request, db)
+    # As in legacy, the privilege error wins over the login error, also for anonymous users.
     if not db.is_depositor(get_token(request)):
         message = f"account:{account_uuid} didn't pass privilege test 'is_depositor'."
         raise ViewError(html_error(request, db, 403, audit_message=message))

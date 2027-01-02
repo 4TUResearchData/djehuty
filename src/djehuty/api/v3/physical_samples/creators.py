@@ -22,8 +22,8 @@ from djehuty.api.v3.physical_samples._shared import (
     ERR_VALIDATION_LIST,
     CreatorId,
     PhysicalSampleId,
-    _editable_physical_sample_draft,
 )
+from djehuty.services.physical_samples import editable_draft
 from djehuty.web import formatter
 
 router = APIRouter(tags=["V3 / Physical samples / Creators"])
@@ -170,7 +170,7 @@ def add_creators(
             authors, errors = author_list_from_request_input(body, db, account_uuid)
             if errors:
                 raise InvalidInputError(errors, "ValidationFailed")
-            item = _editable_physical_sample_draft(db, container_uuid, account_uuid)
+            item = editable_draft(db, container_uuid, account_uuid)
             if item is None:
                 raise NotFoundError()
             existing = db.physical_sample_creators(container_uuid, account_uuid)
@@ -265,7 +265,7 @@ def delete_creator(
         raise AuthorizationError()
 
     account_uuid = account["uuid"]
-    item = _editable_physical_sample_draft(db, container_uuid, account_uuid)
+    item = editable_draft(db, container_uuid, account_uuid)
     if item is None:
         raise NotFoundError()
 
