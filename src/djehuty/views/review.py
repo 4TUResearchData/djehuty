@@ -10,17 +10,19 @@ of the OpenAPI schema.
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 
-from djehuty.api.dependencies import get_db, get_token
+from djehuty.api.dependencies import get_db
 from djehuty.utils.convenience import parses_to_int, value_or_none
 from djehuty.utils.rdf import uri_to_uuid
 from djehuty.views.rendering import (
     ViewError,
     accepts_html,
+    cookie_token,
     error_406,
     error_500,
     html_authorization_failed,
     html_error,
     render_page,
+    token_from_request,
 )
 from djehuty.web import validator
 from djehuty.web.config import config
@@ -35,7 +37,7 @@ def require_reviewer(request: Request, db=Depends(get_db)) -> str | None:
     unauthenticated) caller gets a 403, matching legacy's error precedence.
     Returns the caller's own account UUID (used as the assignee).
     """
-    token = get_token(request)
+    token = token_from_request(request)
     account = db.account_by_session_token(token) if token else None
     if not db.may_review(token):
         raise ViewError(html_error(request, db, 403))
@@ -51,7 +53,7 @@ def require_impersonator(request: Request, db=Depends(get_db)) -> tuple:
     """
     if not accepts_html(request):
         raise ViewError(error_406("text/html"))
-    token = get_token(request)
+    token = token_from_request(request)
     account = db.account_by_session_token(token) if token else None
     if account is None:
         raise ViewError(html_authorization_failed(request, db))
@@ -153,7 +155,7 @@ def review_overview(request: Request, db=Depends(get_db)):
     if not accepts_html(request):
         return error_406("text/html")
 
-    token = request.cookies.get("djehuty_session")
+    token = cookie_token(request)
     may_review_all = db.may_review(token)
     may_review_institution = db.may_review_institution(token)
     if not may_review_all and not may_review_institution:

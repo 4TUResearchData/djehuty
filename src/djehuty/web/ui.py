@@ -1248,6 +1248,7 @@ def read_configuration_file(server, config_file, logger, config_files):
 
         use_x_forwarded_for = bool(int(config_value(xml_root, "use-x-forwarded-for", None, 0)))
         if use_x_forwarded_for:
+            config.use_x_forwarded_for = True
             server.log_access = server.log_access_using_x_forwarded_for
 
         config.disable_collaboration = read_boolean_value(

@@ -10,13 +10,37 @@ import json
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.types import Receive, Scope, Send
 
 from djehuty.api.exceptions import register_exception_handlers
 from djehuty.api.v2.router import router as v2_router
 from djehuty.api.v3.router import router as v3_router
+from djehuty.views.admin import router as admin_router
 from djehuty.views.rendering import register_views_exception_handlers
 from djehuty.views.review import router as review_router
 from djehuty.web.config import config
+
+# Paths where legacy sends no CORS headers, so _ApiCORSMiddleware leaves them out.
+_NO_CORS_PREFIXES = ("/admin/",)
+
+
+class _ApiCORSMiddleware(CORSMiddleware):
+    """The API's CORS policy, left out for the paths in _NO_CORS_PREFIXES.
+
+    On those paths legacy adds no CORS headers, and it runs the route for every
+    OPTIONS request, also a CORS preflight. CORSMiddleware would add its
+    headers, and answer a preflight itself without running the route.
+    """
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            # The path as the dispatcher and the routes see it (PATH_INFO).
+            path = scope["path"].removeprefix(scope.get("root_path", ""))
+            if path.startswith(_NO_CORS_PREFIXES):
+                await self.app(scope, receive, send)
+                return
+        await super().__call__(scope, receive, send)
+
 
 # The API versions served here, oldest first. This single list drives the docs
 # selector, the per-version docs pages, and the per-version schemas. Adding a
@@ -196,7 +220,7 @@ def create_app(db, email=None, base_url=None) -> FastAPI:
         _register_version_docs(app, _version)
 
     app.add_middleware(
-        CORSMiddleware,
+        _ApiCORSMiddleware,
         allow_origins=["*"],
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
@@ -207,6 +231,7 @@ def create_app(db, email=None, base_url=None) -> FastAPI:
     app.include_router(v2_router)
     app.include_router(v3_router)
     app.include_router(review_router)
+    app.include_router(admin_router)
     register_views_exception_handlers(app)
     _install_openapi_override(app)
     return app

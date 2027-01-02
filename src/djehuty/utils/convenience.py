@@ -337,6 +337,16 @@ def add_logging_level(level_name, level_number, method_name=None):
     setattr(logging, method_name, log_to_root)
 
 
+def audit(message: str, logger: logging.Logger) -> None:
+    """Log MESSAGE at the AUDIT level, like legacy's ``self.log.audit``.
+
+    The log shows the name of LOGGER with the line. ``ui.py`` adds the AUDIT
+    level at start-up, with ``add_logging_level``; without it, WARNING is used.
+    """
+    level = getattr(logging, "AUDIT", None)
+    logger.log(level if isinstance(level, int) else logging.WARNING, message)
+
+
 def landing_page_url(item_id, version=None, item_type="dataset", base_url=""):
     """Returns (a version-specific) URL to an item's landing page."""
     url = f"{base_url}/{item_type}s/{item_id}"

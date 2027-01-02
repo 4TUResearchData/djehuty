@@ -191,14 +191,15 @@ class TestAdminLicenseAccessControl:
             method="PUT",
             data=json.dumps(
                 {
-                    "container_uuid": "00000000-0000-0000-0000-000000000000",
-                    "dataset_uuid": "00000000-0000-0000-0000-000000000000",
+                    "container_uuid": "00000000-0000-4000-8000-000000000000",
+                    "dataset_uuid": "00000000-0000-4000-8000-000000000000",
                     "new_license_url": "https://example.invalid/not-a-real-license/",
                 }
             ),
             headers={"Content-Type": "application/json"},
         )
         assert response.status == 400
+        assert response.json()["code"] == "UnknownLicense"
 
     def test_update_api_rejects_wrong_method(self, admin_page: Page):
         response = admin_page.request.post(

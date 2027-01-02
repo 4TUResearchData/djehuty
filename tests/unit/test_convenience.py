@@ -1,8 +1,16 @@
 """Unit tests for convenience helpers."""
 
+import logging
+
 import pytest
 
-from djehuty.utils.convenience import css_string, encode_html, strip_parenthesized_suffix
+from djehuty.utils.convenience import (
+    add_logging_level,
+    audit,
+    css_string,
+    encode_html,
+    strip_parenthesized_suffix,
+)
 
 
 class TestStripParenthesizedSuffix:
@@ -54,3 +62,21 @@ class TestCssString:
         assert css_string("Example\nSans") == "Example\\A Sans"
         assert css_string("Example\r\nSans") == "Example\\A Sans"
         assert css_string("Example\rSans") == "Example\\A Sans"
+
+
+class TestAudit:
+    """Audit lines, as legacy's ``self.log.audit`` writes them."""
+
+    def test_an_audit_line_names_the_logger(self, caplog: pytest.LogCaptureFixture) -> None:
+        add_logging_level("AUDIT", logging.INFO + 6)
+        with caplog.at_level(logging.INFO):
+            audit("Removed 1 file.", logging.getLogger("djehuty.example"))
+        assert caplog.record_tuples == [("djehuty.example", logging.INFO + 6, "Removed 1 file.")]
+
+    def test_without_the_audit_level_it_is_a_warning(
+        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delattr(logging, "AUDIT", raising=False)
+        with caplog.at_level(logging.INFO):
+            audit("Removed 1 file.", logging.getLogger("djehuty.example"))
+        assert caplog.record_tuples == [("djehuty.example", logging.WARNING, "Removed 1 file.")]

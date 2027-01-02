@@ -1,0 +1,867 @@
+"""Admin routes (``/admin/*``) on the new FastAPI stack.
+
+Ports of the legacy ``ui_admin_*`` and ``api_admin_*`` handlers: the same
+checks in the same order, and the same answers. The checks that legacy does
+first (method, Accept, privilege, and the UUID of /admin/impersonate/<id>)
+are guards in each route's decorator, in legacy's order; the checks after
+them are in the handler, or in the ``djehuty.services`` module it calls.
+The guards are in ``djehuty.views.dependencies``, apart from
+``_valid_account_uuid`` below. What each route changes is listed in
+docs/http-migration-admin-side-effects.md. These routes are kept out of the
+OpenAPI schema.
+"""
+
+import json
+import logging
+import re
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from typing import Any, cast
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import RedirectResponse
+from fastapi.routing import APIRoute
+from werkzeug.routing import Map, RequestRedirect
+from werkzeug.sansio.utils import get_host
+
+from djehuty.api.dependencies import get_db
+from djehuty.services import account_merge, doi_repair, published_datasets, quotas, reports
+from djehuty.utils.convenience import value_or_none
+from djehuty.views.dependencies import require_accepts, require_method, require_privilege
+from djehuty.views.rendering import (
+    MalformedJsonError,
+    ViewError,
+    cookie_token,
+    error_400,
+    error_500,
+    get_data,
+    get_json,
+    get_parameter,
+    html_error,
+    legacy_response,
+    render_page,
+    respond_204,
+    set_cookie,
+    werkzeug_response,
+)
+from djehuty.web import validator
+from djehuty.web.database import SparqlInterface
+
+_log = logging.getLogger(__name__)
+
+router = APIRouter(tags=["Admin"], include_in_schema=False)
+
+# Legacy routes have no method list, so a handler answers every method unless
+# it checks the method itself. FastAPI needs a list: these are the standard
+# methods (CONNECT and non-standard methods get a 405 here).
+ANY_METHOD = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"]
+
+
+def _export_report_in_format(
+    request: Request,
+    db: SparqlInterface,
+    report_name: str,
+    report_data: list[Any],
+    report_format: str,
+) -> Response:
+    """Port of legacy ``__export_report_in_format``: the exported report as an answer."""
+    try:
+        report = reports.export_report(report_name, report_data, report_format)
+    except reports.ReportRefusedError as refusal:
+        return error_400(request, db, str(refusal), 400)
+
+    output = legacy_response(report.content, media_type=report.media_type)
+    if report.file_name is not None:
+        output.headers["Content-disposition"] = f"attachment; filename={report.file_name}"
+    return output
+
+
+# ---------------------------------------------------------------------------
+# Pages
+# ---------------------------------------------------------------------------
+
+
+@router.api_route(
+    "/admin/quota-requests",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_review_quotas")),
+    ],
+)
+def admin_quota_requests(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/quota-requests."""
+    quota_requests = db.quota_requests(status="unresolved")
+    return render_page(request, db, "admin/quota_requests.html", quota_requests=quota_requests)
+
+
+@router.api_route(
+    "/admin/dashboard",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_dashboard(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/dashboard."""
+    missing_doi_items = db.missing_dois()
+    return render_page(request, db, "admin/dashboard.html", missing_dois=len(missing_doi_items))
+
+
+@router.api_route(
+    "/admin/users",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_users(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/users."""
+    accounts = db.accounts()
+    return render_page(request, db, "admin/users.html", accounts=accounts)
+
+
+@router.api_route(
+    "/admin/users/merge",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_users_merge(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/users/merge."""
+    return render_page(request, db, "admin/merge_accounts.html")
+
+
+@router.api_route(
+    "/admin/exploratory",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_exploratory(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/exploratory."""
+    return render_page(request, db, "admin/exploratory.html")
+
+
+@router.api_route(
+    "/admin/update-published-dataset",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_update_published_dataset(
+    request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
+    """Implements /admin/update-published-dataset."""
+    return render_page(request, db, "admin/update_published_dataset/dashboard.html")
+
+
+@router.api_route(
+    "/admin/update-published-dataset/embargos",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_embargo(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/update-published-dataset/embargos."""
+    return render_page(request, db, "admin/update_published_dataset/embargos.html")
+
+
+@router.api_route(
+    "/admin/update-published-dataset/license",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_license(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/update-published-dataset/license."""
+    licenses = db.licenses()
+    return render_page(
+        request, db, "admin/update_published_dataset/license.html", licenses=licenses
+    )
+
+
+@router.api_route(
+    "/admin/update-published-dataset/retract",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_retract(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/update-published-dataset/retract."""
+    return render_page(request, db, "admin/update_published_dataset/retract.html")
+
+
+@router.api_route(
+    "/admin/update-published-dataset/remove-files",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_remove_files(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/update-published-dataset/remove-files."""
+    return render_page(request, db, "admin/update_published_dataset/remove_files.html")
+
+
+@router.api_route(
+    "/admin/reports",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_reports(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/reports."""
+    return render_page(request, db, "admin/reports/dashboard.html")
+
+
+@router.api_route(
+    "/admin/reports/restricted_datasets",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_reports_restricted_datasets(
+    request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
+    """Implements /admin/reports/restricted_datasets."""
+    restricted_datasets = db.datasets(
+        is_restricted=True, limit=10000, is_latest=True, use_cache=False
+    )
+
+    export = get_parameter(request, "export")
+    fileformat = get_parameter(request, "format")
+
+    if export and fileformat:
+        return _export_report_in_format(
+            request, db, "restricted_datasets", restricted_datasets, fileformat
+        )
+
+    return render_page(
+        request, db, "admin/reports/restricted_datasets.html", datasets=restricted_datasets
+    )
+
+
+@router.api_route(
+    "/admin/reports/embargoed_datasets",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_reports_embargoed_datasets(
+    request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
+    """Implements /admin/reports/embargoed_datasets."""
+    embargoed_datasets = db.datasets(
+        is_embargoed=True, limit=10000, is_latest=True, use_cache=False
+    )
+
+    export = get_parameter(request, "export")
+    fileformat = get_parameter(request, "format")
+
+    if export and fileformat:
+        return _export_report_in_format(
+            request, db, "embargoed_datasets", embargoed_datasets, fileformat
+        )
+
+    return render_page(
+        request, db, "admin/reports/embargoed_datasets.html", datasets=embargoed_datasets
+    )
+
+
+# ---------------------------------------------------------------------------
+# Quota requests
+# ---------------------------------------------------------------------------
+
+
+def _process_quota_request(
+    request: Request,
+    db: SparqlInterface,
+    quota_request_uuid: str,
+    decide: Callable[[SparqlInterface, str], bool],
+) -> Response:
+    """Port of legacy ``__process_quota_request``.
+
+    DECIDE is ``quotas.approve_quota_request`` or ``quotas.deny_quota_request``.
+    Each route that calls this must have the guard
+    ``require_privilege("may_review_quotas")``.
+    """
+    if not validator.is_valid_uuid(quota_request_uuid):
+        return error_400(request, db, "Invalid quota request UUID.", "InvalidQuotaRequestUUIError")
+
+    if decide(db, quota_request_uuid):
+        return RedirectResponse("/admin/quota-requests", status_code=302)
+
+    return error_500()
+
+
+@router.api_route(
+    "/admin/approve-quota-request/{quota_request_uuid}",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_review_quotas"))],
+)
+def admin_approve_quota_request(
+    quota_request_uuid: str, request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
+    """Implements /admin/approve-quota-request/<id>."""
+    return _process_quota_request(request, db, quota_request_uuid, quotas.approve_quota_request)
+
+
+@router.api_route(
+    "/admin/deny-quota-request/{quota_request_uuid}",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_review_quotas"))],
+)
+def admin_deny_quota_request(
+    quota_request_uuid: str, request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
+    """Implements /admin/deny-quota-request/<id>."""
+    return _process_quota_request(request, db, quota_request_uuid, quotas.deny_quota_request)
+
+
+# ---------------------------------------------------------------------------
+# Merging accounts
+# ---------------------------------------------------------------------------
+
+
+@router.api_route(
+    "/admin/users/merge/preview",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_method("POST")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_users_merge_preview(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/users/merge/preview."""
+    try:
+        parameters = get_json(request)
+    except MalformedJsonError:
+        return error_400(request, db, "Invalid JSON body.", 400)
+
+    from_email = value_or_none(parameters, "from_email")
+    to_email = value_or_none(parameters, "to_email")
+    try:
+        preview = account_merge.preview_merge(db, from_email, to_email)
+    except account_merge.MergeRefusedError as refusal:
+        return error_400(request, db, str(refusal), 400)
+
+    return legacy_response(json.dumps(preview))
+
+
+@router.api_route(
+    "/admin/users/merge/execute",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_method("POST")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_users_merge_execute(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/users/merge/execute."""
+    admin_account = db.account_by_session_token(cookie_token(request))
+    admin_uuid = value_or_none(admin_account, "uuid")
+
+    try:
+        parameters = get_json(request)
+    except MalformedJsonError:
+        return error_400(request, db, "Invalid JSON body.", 400)
+
+    from_uuid = value_or_none(parameters, "from_account_uuid")
+    to_uuid = value_or_none(parameters, "to_account_uuid")
+    try:
+        moved = account_merge.merge_accounts(db, from_uuid, to_uuid, admin_uuid)
+    except account_merge.MergeRefusedError as refusal:
+        return error_400(request, db, str(refusal), 400)
+    except account_merge.MergeFailedError:
+        return error_500("Failed to merge accounts.")
+
+    return legacy_response(
+        json.dumps(
+            {
+                "moved_containers": moved,
+                "from_account_uuid": from_uuid,
+                "to_account_uuid": to_uuid,
+            }
+        )
+    )
+
+
+# ---------------------------------------------------------------------------
+# Impersonation
+# ---------------------------------------------------------------------------
+
+
+def _valid_account_uuid(
+    account_uuid: str, request: Request, db: SparqlInterface = Depends(get_db)
+) -> None:
+    """Guard: 404 for an ACCOUNT_UUID that is not a UUID.
+
+    Legacy checks it between the Accept check and the privilege check, so
+    it is a guard too.
+    """
+    if not validator.is_valid_uuid(account_uuid):
+        raise ViewError(html_error(request, db, 404))
+
+
+@router.api_route(
+    "/admin/impersonate/{account_uuid}",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_accepts("text/html")),
+        Depends(_valid_account_uuid),
+        Depends(require_privilege("may_impersonate")),
+    ],
+)
+def admin_impersonate(
+    account_uuid: str, request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
+    """Implements /admin/impersonate/<id>."""
+    token = cast(str, cookie_token(request))
+    response = RedirectResponse("/my/dashboard", status_code=302)
+    # /logout uses these two cookies to switch back to the administrator's
+    # own session and to send them back to /admin/users.
+    set_cookie(response, "impersonator_djehuty_session", token)
+    set_cookie(response, "redirect_to", "/admin/users")
+
+    # A new session for the account to impersonate. For an account that does
+    # not exist, new_token is None and set_cookie raises TypeError: a 500
+    new_token, _, _ = db.insert_session(account_uuid, name="Impersonation", override_mfa=True)
+    set_cookie(response, "djehuty_session", new_token)  # type: ignore[arg-type]
+    return response
+
+
+# ---------------------------------------------------------------------------
+# SPARQL
+# ---------------------------------------------------------------------------
+
+
+@router.api_route(
+    "/admin/sparql",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_query"))],
+)
+def admin_sparql(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/sparql."""
+    # No "accepts HTML" check, as in legacy.
+    if request.method == "GET":
+        return render_page(request, db, "admin/sparql.html")
+
+    if request.method == "POST":
+        query = get_data(request).decode("utf-8")
+        output = db.run_query(query, cookie_token(request))
+        return legacy_response(json.dumps(output, indent=True))
+
+    return error_500()
+
+
+# ---------------------------------------------------------------------------
+# Maintenance buttons
+# ---------------------------------------------------------------------------
+
+
+@router.api_route(
+    "/admin/maintenance/clear-cache",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_administer"))],
+)
+def admin_clear_cache(db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/maintenance/clear-cache."""
+    _log.info("Invalidating caches.")
+    db.cache.invalidate_all()
+    return respond_204()
+
+
+@router.api_route(
+    "/admin/maintenance/repair-doi-registrations",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_administer"))],
+)
+def admin_repair_doi_registrations(db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/maintenance/repair-doi-registrations."""
+    try:
+        doi_repair.repair_missing_dois(db)
+    except doi_repair.RepairIncompleteError:
+        return error_500()
+    return respond_204()
+
+
+@router.api_route(
+    "/admin/maintenance/remove-website-sessions",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_administer"))],
+)
+def admin_remove_website_sessions(db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/maintenance/remove-website-sessions."""
+    expiry_date = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
+    if not db.delete_sessions_older_than(expiry_date, "Website login"):
+        return error_500("Failed to remove website login sessions.")
+
+    _log.info("Removed website login sessions before %s.", expiry_date)
+    return respond_204()
+
+
+@router.api_route(
+    "/admin/maintenance/recalculate-statistics",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_administer", "may_recalculate_statistics"))],
+)
+def admin_recalculate_statistics(db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/maintenance/recalculate-statistics."""
+    if not db.update_view_and_download_counts():
+        return error_500("Failed to recalculate statistics.")
+
+    _log.info("Recalculated statistics.")
+    return respond_204()
+
+
+@router.api_route(
+    "/admin/maintenance/clear-sessions",
+    methods=ANY_METHOD,
+    dependencies=[Depends(require_privilege("may_administer"))],
+)
+def admin_clear_sessions(db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/maintenance/clear-sessions."""
+    # Logs everyone out, the administrator too.
+    _log.info("Invalidating sessions.")
+    db.delete_all_sessions()
+    return RedirectResponse("/", status_code=302)
+
+
+# ---------------------------------------------------------------------------
+# Update published dataset: the search, embargos, licences, retracting and
+# removing files
+# ---------------------------------------------------------------------------
+
+
+@router.api_route(
+    "/admin/update-published-dataset/search",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_method("POST")),
+        Depends(require_accepts("application/json")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_update_published_dataset_search(
+    request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
+    """Implements /admin/update-published-dataset/search.
+
+    The search of the embargo, licence, retract and remove-files pages: the
+    latest published version of each dataset whose title matches, at most 50.
+    """
+    try:
+        parameters = get_json(request)
+        search_for = validator.string_value(
+            parameters, "search_for", maximum_length=1024, strip_html=False
+        )
+    except validator.ValidationError as error:
+        return error_400(request, db, error.message, error.code)
+
+    return legacy_response(json.dumps(published_datasets.search_datasets(db, search_for)))
+
+
+@router.api_route(
+    "/admin/update-published-dataset/embargos/update",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_privilege("may_administer")),
+        Depends(require_method("PUT")),
+        Depends(require_accepts("application/json")),
+    ],
+)
+def admin_embargo_update(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/update-published-dataset/embargos/update."""
+    try:
+        parameters = get_json(request)
+        dataset_uuid = validator.string_value(parameters, "dataset_uuid", maximum_length=36)
+        embargo_until_date = validator.string_value(
+            parameters, "embargo_until_date", maximum_length=10
+        )
+    except validator.ValidationError as error:
+        return error_400(request, db, error.message, error.code)
+
+    # answers 204 even when nothing was changed, as in legacy.
+    try:
+        published_datasets.change_embargo(
+            db, dataset_uuid=dataset_uuid, embargo_until_date=embargo_until_date
+        )
+    except published_datasets.ChangeRefusedError as refusal:
+        return error_400(request, db, str(refusal), refusal.code)
+    return respond_204()
+
+
+@router.api_route(
+    "/admin/update-published-dataset/license/update",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_privilege("may_administer")),
+        Depends(require_method("PUT")),
+        Depends(require_accepts("application/json")),
+    ],
+)
+def admin_license_update(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/update-published-dataset/license/update."""
+    try:
+        parameters = get_json(request)
+        container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
+        dataset_uuid = validator.string_value(parameters, "dataset_uuid", maximum_length=36)
+        new_license_url = validator.string_value(parameters, "new_license_url", maximum_length=1024)
+        owner_account_uuid = validator.string_value(
+            parameters, "owner_account_uuid", maximum_length=36, required=False
+        )
+    except validator.ValidationError as error:
+        return error_400(request, db, error.message, error.code)
+
+    admin_uuid = value_or_none(db.account_by_session_token(cookie_token(request)), "uuid")
+    try:
+        published_datasets.change_license(
+            db,
+            container_uuid=container_uuid,
+            dataset_uuid=dataset_uuid,
+            new_license_url=new_license_url,
+            admin_uuid=admin_uuid,
+            owner_account_uuid=owner_account_uuid,
+        )
+    except published_datasets.ChangeRefusedError as refusal:
+        return error_400(request, db, str(refusal), refusal.code)
+    except published_datasets.DatasetNotFoundError:
+        return html_error(request, db, 404)
+    except published_datasets.ChangeUndoneError:
+        body = {
+            "message": (
+                "The DOI record could not be updated, so nothing was changed. "
+                "Please try again later."
+            ),
+            "code": "DoiUpdateFailed",
+        }
+        return legacy_response(json.dumps(body), status_code=502)
+    except published_datasets.UndoFailedError:
+        return legacy_response(b"", status_code=500)
+    except published_datasets.ChangeFailedError:
+        return error_500()
+    return respond_204()
+
+
+@router.api_route(
+    "/admin/update-published-dataset/retract/execute",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_privilege("may_administer")),
+        Depends(require_method("PUT")),
+        Depends(require_accepts("application/json")),
+    ],
+)
+def admin_retract_execute(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/update-published-dataset/retract/execute."""
+    try:
+        parameters = get_json(request)
+        container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
+        dataset_uuid = validator.string_value(parameters, "dataset_uuid", maximum_length=36)
+        confirm_doi = validator.string_value(parameters, "confirm_doi", maximum_length=255)
+        expected_doi = validator.string_value(parameters, "expected_doi", maximum_length=255)
+        owner_account_uuid = validator.string_value(
+            parameters, "owner_account_uuid", maximum_length=36, required=False
+        )
+    except validator.ValidationError as error:
+        return error_400(request, db, error.message, error.code)
+
+    admin_uuid = value_or_none(db.account_by_session_token(cookie_token(request)), "uuid")
+    try:
+        published_datasets.retract_dataset(
+            db,
+            container_uuid=container_uuid,
+            dataset_uuid=dataset_uuid,
+            confirm_doi=confirm_doi,
+            expected_doi=expected_doi,
+            admin_uuid=admin_uuid,
+            owner_account_uuid=owner_account_uuid,
+        )
+    except published_datasets.ChangeRefusedError as refusal:
+        return error_400(request, db, str(refusal), refusal.code)
+    except published_datasets.ChangeFailedError:
+        return error_500()
+    return respond_204()
+
+
+@router.api_route(
+    "/admin/update-published-dataset/remove-files/versions",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_method("POST")),
+        Depends(require_accepts("application/json")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_remove_files_versions(
+    request: Request, db: SparqlInterface = Depends(get_db)
+) -> Response:
+    """Implements /admin/update-published-dataset/remove-files/versions.
+
+    The published versions of a dataset, each with its DOI and number of
+    files, so the administrator can pick the version to remove files from.
+    """
+    try:
+        parameters = get_json(request)
+        container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
+    except validator.ValidationError as error:
+        return error_400(request, db, error.message, error.code)
+
+    try:
+        versions = published_datasets.versions_with_files(db, container_uuid)
+    except published_datasets.ChangeRefusedError as refusal:
+        return error_400(request, db, str(refusal), refusal.code)
+    return legacy_response(json.dumps(versions))
+
+
+@router.api_route(
+    "/admin/update-published-dataset/remove-files/files",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_method("POST")),
+        Depends(require_accepts("application/json")),
+        Depends(require_privilege("may_administer")),
+    ],
+)
+def admin_remove_files_files(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/update-published-dataset/remove-files/files.
+
+    The files of one published version. For each file, also_in_versions
+    lists the other versions that have the same file: removing it here leaves
+    it there.
+    """
+    try:
+        parameters = get_json(request)
+        container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
+        dataset_uuid = validator.string_value(parameters, "dataset_uuid", maximum_length=36)
+    except validator.ValidationError as error:
+        return error_400(request, db, error.message, error.code)
+
+    try:
+        files = published_datasets.files_of_version(
+            db, container_uuid=container_uuid, dataset_uuid=dataset_uuid
+        )
+    except published_datasets.ChangeRefusedError as refusal:
+        return error_400(request, db, str(refusal), refusal.code)
+    return legacy_response(json.dumps(files))
+
+
+@router.api_route(
+    "/admin/update-published-dataset/remove-files/execute",
+    methods=ANY_METHOD,
+    dependencies=[
+        Depends(require_privilege("may_administer")),
+        Depends(require_method("PUT")),
+        Depends(require_accepts("application/json")),
+    ],
+)
+def admin_remove_files_execute(request: Request, db: SparqlInterface = Depends(get_db)) -> Response:
+    """Implements /admin/update-published-dataset/remove-files/execute."""
+    try:
+        parameters = get_json(request)
+        container_uuid = validator.string_value(parameters, "container_uuid", maximum_length=36)
+        dataset_uuid = validator.string_value(parameters, "dataset_uuid", maximum_length=36)
+        confirm_doi = validator.string_value(parameters, "confirm_doi", maximum_length=255)
+        expected_doi = validator.string_value(parameters, "expected_doi", maximum_length=255)
+        owner_account_uuid = validator.string_value(
+            parameters, "owner_account_uuid", maximum_length=36, required=False
+        )
+        file_uuids = validator.array_value(parameters, "file_uuids", required=True)
+    except validator.ValidationError as error:
+        return error_400(request, db, error.message, error.code)
+
+    admin_uuid = value_or_none(db.account_by_session_token(cookie_token(request)), "uuid")
+    try:
+        published_datasets.remove_files(
+            db,
+            container_uuid=container_uuid,
+            dataset_uuid=dataset_uuid,
+            confirm_doi=confirm_doi,
+            expected_doi=expected_doi,
+            file_uuids=file_uuids,
+            admin_uuid=admin_uuid,
+            owner_account_uuid=owner_account_uuid,
+        )
+    except published_datasets.ChangeRefusedError as refusal:
+        return error_400(request, db, str(refusal), refusal.code)
+    except published_datasets.DatasetNotFoundError:
+        return html_error(request, db, 404)
+    except published_datasets.PartialRemovalError as failure:
+        return legacy_response(
+            json.dumps({"message": str(failure), "code": "PartialRemoval"}), status_code=500
+        )
+    return respond_204()
+
+
+# ---------------------------------------------------------------------------
+# Unknown paths
+# ---------------------------------------------------------------------------
+
+
+def _merged_slashes_url(request: Request, path: str) -> str | None:
+    """Port of ``merge_slashes`` in legacy's Werkzeug URL map.
+
+    For a PATH with doubled slashes, such as /admin//dashboard, Werkzeug merges
+    the slashes. When the merged path has a route, it redirects there: this
+    returns that URL, which Werkzeug builds from the Host header, as in legacy.
+    Otherwise it returns None.
+    """
+    merged = re.sub("/{2,}", "/", path)
+    if merged == path or not any(
+        route.path_regex.match(merged)
+        for route in router.routes
+        if isinstance(route, APIRoute) and route.endpoint is not admin_unknown_path
+    ):
+        return None
+    scheme = request.scope["scheme"]
+    host = get_host(scheme, request.headers.get("host"), request.scope.get("server"))
+    adapter = Map().bind(host, request.scope.get("root_path", ""), url_scheme=scheme)
+    # The path quoted as in MapAdapter.match, the query string decoded as
+    # Werkzeug decodes QUERY_STRING.
+    return adapter.make_redirect_url(
+        quote(merged, safe="!$&'()*+,/:;=@"),
+        request.scope["query_string"].decode("utf-8", "replace"),
+    )
+
+
+# Keep this route last: it matches every path under /admin/, so the routes
+# above it must be tried first.
+@router.api_route("/admin/{path:path}", methods=ANY_METHOD)
+def admin_unknown_path(
+    request: Request, path: str, db: SparqlInterface = Depends(get_db)
+) -> Response:
+    """Port of legacy's answer for a path under /admin/ that no route has.
+
+    A path with doubled slashes that has a route once they are merged is
+    redirected there (308), with Werkzeug's own page. Every other path gets
+    legacy's 404, also a known path with a trailing slash, such as
+    /admin/dashboard/. Without this route, the new stack would answer with the
+    API's JSON 404, and would redirect a trailing slash to the path without it.
+    """
+    url = _merged_slashes_url(request, f"/admin/{path}")
+    if url is not None:
+        return werkzeug_response(RequestRedirect(url))
+    return html_error(request, db, 404)
